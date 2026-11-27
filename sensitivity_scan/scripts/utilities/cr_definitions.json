@@ -1,0 +1,137 @@
+{
+    "omega_phi": {
+        "label": "#omega / #phi",
+        "low": 0.65,
+        "high": 1.155,
+        "continuum_type": "exponential",
+        "resonances": [
+            {
+                "name": "omega",
+                "title": "#omega",
+                "pdg_mass": 0.78266,
+                "mean_range": [
+                    0.75,
+                    0.82
+                ],
+                "sigma_init": 0.012,
+                "sigma_range": [
+                    0.004,
+                    0.04
+                ],
+                "color_root": "kTeal+2",
+                "color_hex": "#1b9e77"
+            },
+            {
+                "name": "phi",
+                "title": "#phi",
+                "pdg_mass": 1.01946,
+                "mean_range": [
+                    0.98,
+                    1.05
+                ],
+                "sigma_init": 0.016,
+                "sigma_range": [
+                    0.005,
+                    0.04
+                ],
+                "color_root": "kViolet+1",
+                "color_hex": "#7570b3"
+            }
+        ],
+        "init_fractions": [
+            0.1,
+            0.15,
+            0.75
+        ]
+    },
+    "charmonium": {
+        "label": "J/#psi / #psi(2S)",
+        "low": 2.8,
+        "high": 4.0,
+        "continuum_type": "exponential",
+        "resonances": [
+            {
+                "name": "jpsi",
+                "title": "J/#psi",
+                "pdg_mass": 3.0969,
+                "mean_range": [
+                    3.0,
+                    3.2
+                ],
+                "sigma_init": 0.045,
+                "sigma_range": [
+                    0.01,
+                    0.1
+                ],
+                "color_root": "kViolet+1",
+                "color_hex": "#7570b3"
+            },
+            {
+                "name": "psi2s",
+                "title": "#psi(2S)",
+                "pdg_mass": 3.6861,
+                "mean_range": [
+                    3.6,
+                    3.8
+                ],
+                "sigma_init": 0.054,
+                "sigma_range": [
+                    0.01,
+                    0.12
+                ],
+                "color_root": "kTeal+2",
+                "color_hex": "#1b9e77"
+            }
+        ],
+        "init_fractions": [
+            0.75,
+            0.05,
+            0.2
+        ]
+    },
+    "upsilon": {
+        "label": "#Upsilon(1S) / #Upsilon(2S)",
+        "low": 9.095,
+        "high": 10.505,
+        "continuum_type": "constant",
+        "resonances": [
+            {
+                "name": "upsilon1s",
+                "title": "#Upsilon(1S)",
+                "pdg_mass": 9.4604,
+                "mean_range": [
+                    9.2,
+                    9.7
+                ],
+                "sigma_init": 0.24,
+                "sigma_range": [
+                    0.05,
+                    0.5
+                ],
+                "color_root": "kViolet+1",
+                "color_hex": "#7570b3"
+            },
+            {
+                "name": "upsilon2s",
+                "title": "#Upsilon(2S)",
+                "pdg_mass": 10.0234,
+                "mean_range": [
+                    9.8,
+                    10.4
+                ],
+                "sigma_init": 0.3,
+                "sigma_range": [
+                    0.05,
+                    0.6
+                ],
+                "color_root": "kTeal+2",
+                "color_hex": "#1b9e77"
+            }
+        ],
+        "init_fractions": [
+            0.4,
+            0.1,
+            0.5
+        ]
+    }
+}

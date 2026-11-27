@@ -57,18 +57,96 @@ COMMON_EXTRA_ARGS = [
 ]
 
 
-def cards_folder(folder_tag: str, fit_tag: str, region: str, mass: str) -> str:
-    return (
-        f"/eos/home-n/npalmeri/DiEleAnalyzer/Xee_fits/sensitivity_scan/cards/{folder_tag}"
-        f"/cards_{region}_data_envelope_{fit_tag}_binned/ee/{mass}"
-    )
+def cards_folder(folder_tag: str, fit_tag: str, region: str, mass: str, tag: str = "") -> str:
+    base = f"/eos/home-n/npalmeri/DiEleAnalyzer/Xee_fits/sensitivity_scan/cards/{folder_tag}"
+    tags_to_check = []
+    if tag:
+        tags_to_check.append(tag)
+    if fit_tag and fit_tag not in tags_to_check:
+        tags_to_check.append(fit_tag)
+
+    candidates = []
+    for t in tags_to_check:
+        if t.endswith("_binned"):
+            candidates.append(f"cards_{region}_data_{t}")
+            candidates.append(f"cards_{region}_{t}")
+            t_nobin = t[:-7]
+            candidates.append(f"cards_{region}_data_{t_nobin}")
+            candidates.append(f"cards_{region}_{t_nobin}")
+        else:
+            candidates.append(f"cards_{region}_data_{t}_binned")
+            candidates.append(f"cards_{region}_data_{t}")
+            candidates.append(f"cards_{region}_{t}_binned")
+            candidates.append(f"cards_{region}_{t}")
+
+        if t in ("allCorrections", "allCorrections_binned"):
+            candidates.append(f"cards_{region}_data_envelope_{t}_binned")
+            candidates.append(f"cards_{region}_data_envelope_{t}")
+            candidates.append(f"cards_{region}_envelope_{t}_binned")
+            candidates.append(f"cards_{region}_envelope_{t}")
+
+    unique_candidates = []
+    for c in candidates:
+        if c not in unique_candidates:
+            unique_candidates.append(c)
+
+    if mass:
+        for cand in unique_candidates:
+            cand_path = os.path.join(base, cand, "ee", mass)
+            if os.path.isdir(cand_path):
+                return cand_path
+
+    for cand in unique_candidates:
+        cand_ee = os.path.join(base, cand, "ee")
+        if os.path.isdir(cand_ee):
+            return os.path.join(cand_ee, mass) if mass else cand_ee
+
+    fallback_tag = tag or fit_tag
+    if not fallback_tag.endswith("_binned"):
+        fallback_folder = f"cards_{region}_data_{fallback_tag}_binned"
+    else:
+        fallback_folder = f"cards_{region}_data_{fallback_tag}"
+    return os.path.join(base, fallback_folder, "ee", mass)
 
 
-def outfolder(folder_tag: str, fit_tag: str) -> Path:
-    return Path(
-        f"/eos/home-n/npalmeri/www/DiElectron/sensitivity/{folder_tag}"
-        f"/fitDiagnostics_grid_data_envelope_{fit_tag}_binned/mu0/pvalue/global"
-    )
+def outfolder(folder_tag: str, fit_tag: str, tag: str = "") -> Path:
+    web_base = Path(f"/eos/home-n/npalmeri/www/DiElectron/sensitivity/{folder_tag}")
+    tags_to_check = []
+    if tag:
+        tags_to_check.append(tag)
+    if fit_tag and fit_tag not in tags_to_check:
+        tags_to_check.append(fit_tag)
+
+    candidates = []
+    for t in tags_to_check:
+        if t.endswith("_binned"):
+            candidates.append(f"fitDiagnostics_grid_data_{t}")
+            t_nobin = t[:-7]
+            candidates.append(f"fitDiagnostics_grid_data_{t_nobin}")
+        else:
+            candidates.append(f"fitDiagnostics_grid_data_{t}_binned")
+            candidates.append(f"fitDiagnostics_grid_data_{t}")
+
+        if t in ("allCorrections", "allCorrections_binned"):
+            candidates.append(f"fitDiagnostics_grid_data_envelope_{t}_binned")
+            candidates.append(f"fitDiagnostics_grid_data_envelope_{t}")
+
+    for cand in candidates:
+        cand_path = web_base / cand / "mu0"
+        if cand_path.is_dir():
+            return cand_path / "pvalue" / "global"
+
+    for cand in candidates:
+        cand_path = web_base / cand
+        if cand_path.is_dir():
+            return cand_path / "mu0" / "pvalue" / "global"
+
+    fallback_tag = tag or fit_tag
+    if not fallback_tag.endswith("_binned"):
+        fallback_folder = f"fitDiagnostics_grid_data_{fallback_tag}_binned"
+    else:
+        fallback_folder = f"fitDiagnostics_grid_data_{fallback_tag}"
+    return web_base / fallback_folder / "mu0" / "pvalue" / "global"
 
 
 def input_name_for_era(template: str, era: str) -> str:
@@ -213,7 +291,8 @@ def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run parallel global significance scans using background toys.")
     parser.add_argument("--nproc", type=int, default=os.cpu_count() or 1, help="Parallel worker jobs (default: cpu_count)")
     parser.add_argument("--folder-tag", default="260828", help="Folder tag under sensitivity outputs (default: 260828)")
-    parser.add_argument("--fit-tag", default="allCorrections", help="Fit tag used in cards/output paths")
+    parser.add_argument("--fit-tag", default="", help="Fit tag used in cards/output paths (default: allCorrections)")
+    parser.add_argument("--tag", default="", help="Tag suffix used in cards/output paths")
     parser.add_argument("--eras", nargs="+", default=DEFAULT_ERAS, help="Eras to process")
     parser.add_argument("--input-name-template", default="Xee_ee_4_{era}.root", help="Input workspace template")
     parser.add_argument("--r-min", type=int, default=-50, help="Minimum r range")
@@ -228,7 +307,16 @@ def _parse_args() -> argparse.Namespace:
 
 def main():
     args = _parse_args()
-    output_dir = outfolder(args.folder_tag, args.fit_tag)
+    active_tag = args.tag
+    active_fit_tag = args.fit_tag
+    if not active_tag and active_fit_tag:
+        active_tag = active_fit_tag
+    elif not active_fit_tag and active_tag:
+        active_fit_tag = active_tag
+    elif not active_tag and not active_fit_tag:
+        active_tag = active_fit_tag = "allCorrections"
+
+    output_dir = outfolder(args.folder_tag, active_fit_tag, tag=active_tag)
     output_dir.mkdir(parents=True, exist_ok=True)
     toys_dir = output_dir / "toys"
     toys_dir.mkdir(parents=True, exist_ok=True)
@@ -238,7 +326,7 @@ def main():
     for era in args.eras:
         points = collect_points(
             args.folder_tag,
-            args.fit_tag,
+            active_fit_tag,
             era,
             args.input_name_template,
             r_range,
@@ -259,7 +347,7 @@ def main():
             ref_mass = region_points[len(region_points) // 2][1]
             toy_file = generate_region_toys(
                 args.folder_tag,
-                args.fit_tag,
+                active_fit_tag,
                 era,
                 args.input_name_template,
                 region,
@@ -279,7 +367,7 @@ def main():
                 executor.submit(
                     _run_point_toys,
                     args.folder_tag,
-                    args.fit_tag,
+                    active_fit_tag,
                     era,
                     args.input_name_template,
                     region,
@@ -306,7 +394,7 @@ def main():
         pvalue_matrix = []
 
         for region, mass, _ in points:
-            folder = cards_folder(args.folder_tag, args.fit_tag, region, mass)
+            folder = cards_folder(args.folder_tag, active_fit_tag, region, mass, tag=active_tag)
             infile = os.path.join(folder, f"higgsCombine.{combine_tag}.Significance.mH120.{args.seed}.root")
             if not os.path.isfile(infile):
                 infile = os.path.join(folder, f"higgsCombine.{combine_tag}.Significance.mH120.root")

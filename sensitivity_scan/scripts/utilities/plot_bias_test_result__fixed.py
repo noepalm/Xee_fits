@@ -255,7 +255,7 @@ def make_summary_grid_plot(output_dir, era, truth_results, regions, extra_tag, n
         ax_r.set_title(f"Truth {truth_label}")
         ax_r.grid(alpha=0.3)
         ax_pull.grid(alpha=0.3)
-        ax_pull.set_xlabel("Mass [GeV]")
+        ax_pull.set_xlabel(r"$m_X$ [GeV]")
 
         if len(regions) == 1:
             low, high = REGION_BOUNDS[regions[0]]

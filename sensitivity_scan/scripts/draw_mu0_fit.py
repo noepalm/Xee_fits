@@ -1,6 +1,8 @@
 import ROOT
 import argparse
 import os
+import sys
+import subprocess
 from math import sqrt
 
 # argparse
@@ -20,6 +22,7 @@ args = parser.parse_args()
 cat_id = args.cat_id
 tag_label = f"_{args.tag}" if args.tag else ""
 era = args.era
+mass_string = f"{args.mass:.2f}" if round(args.mass, 2) != round(args.mass, 1) else f"{args.mass:.1f}"
 
 # print all arguments
 print("Arguments:")
@@ -28,7 +31,90 @@ for arg in vars(args):
 
 # now retrieve RooRealVar to plot from other workspace
 f1 = ROOT.TFile.Open(args.input, "READ")
-m = f1.Get("w").var("mass")
+w1 = f1.Get("w") if (f1 and not f1.IsZombie()) else None
+
+# Check if this is a sliding window workspace / fit FIRST, regardless of whether 'mass' is in w1
+is_sliding = False
+if w1 and (w1.var(f"mass_SR_{args.era}") or w1.var("mass_SR") or any(v.GetName().startswith("mass_SR_") for v in w1.allVars())):
+    is_sliding = True
+elif os.path.exists(args.fit_file):
+    f_check = ROOT.TFile.Open(args.fit_file, "READ")
+    if f_check and not f_check.IsZombie():
+        for sdir in ["shapes_fit_s", "shapes_fit_b", "shapes_prefit"]:
+            tdir = f_check.Get(sdir)
+            if tdir:
+                k_names = [k.GetName() for k in tdir.GetListOfKeys()]
+                if any(k.startswith(f"ch_SR_{args.era}") or k.startswith("ch_SR") for k in k_names):
+                    if any(k.startswith("ch_CR_") for k in k_names) or (w1 and any(v.GetName().startswith("mass_SR") for v in w1.allVars())):
+                        is_sliding = True
+                        break
+        f_check.Close()
+
+if is_sliding:
+    import subprocess, sys
+    out_s = args.output_folder if args.output_folder.endswith("/s") else os.path.join(args.output_folder, "s")
+    out_b = args.output_folder if args.output_folder.endswith("/b") else os.path.join(args.output_folder, "b")
+
+    cmd_sw_s = [
+        sys.executable,
+        os.path.join(os.path.dirname(__file__), "utilities", "plot_sliding_window_fit.py"),
+        "-f", args.fit_file,
+        "-m", str(args.mass),
+        "-e", args.era,
+        "-o", out_s,
+    ]
+    if args.tag:
+        cmd_sw_s.extend(["--tag", args.tag])
+
+    print(f">> Delegating sliding-window S+B plot to plot_sliding_window_fit.py: {' '.join(cmd_sw_s)}")
+    subprocess.run(cmd_sw_s, check=True)
+
+    if out_b != out_s:
+        cmd_sw_b = list(cmd_sw_s)
+        cmd_sw_b[cmd_sw_b.index(out_s)] = out_b
+        print(f">> Delegating sliding-window plot to: {' '.join(cmd_sw_b)}")
+        subprocess.run(cmd_sw_b, check=True)
+    sys.exit(0)
+
+m = w1.var("mass") if w1 else None
+if not m:
+    import subprocess, sys
+    out_s = args.output_folder if args.output_folder.endswith("/s") else os.path.join(args.output_folder, "s")
+    out_b = args.output_folder if args.output_folder.endswith("/b") else os.path.join(args.output_folder, "b")
+
+    cmd_s = [
+        sys.executable,
+        os.path.join(os.path.dirname(__file__), "utilities", "plot_split_regions_fit.py"),
+        "-i", args.input,
+        "-f", args.fit_file,
+        "-o", out_s,
+        "-m", str(args.mass),
+        "-c", str(args.cat_id),
+        "-r", args.region,
+        "--era", args.era,
+        "--binned", str(args.binned),
+        "--tag", args.tag
+    ]
+    print(f">> Delegating split-region S+B plot to plot_split_regions_fit.py: {' '.join(cmd_s)}")
+    subprocess.run(cmd_s, check=True)
+
+    cmd_b = [
+        sys.executable,
+        os.path.join(os.path.dirname(__file__), "utilities", "plot_split_regions_fit.py"),
+        "-i", args.input,
+        "-f", args.fit_file,
+        "-o", out_b,
+        "-m", str(args.mass),
+        "-c", str(args.cat_id),
+        "-r", args.region,
+        "--era", args.era,
+        "--binned", str(args.binned),
+        "--tag", args.tag,
+        "--b_only"
+    ]
+    print(f">> Delegating split-region B-only plot to plot_split_regions_fit.py: {' '.join(cmd_b)}")
+    subprocess.run(cmd_b, check=True)
+    sys.exit(0)
 
 m_min = m.getMin()
 m_max = m.getMax()
@@ -46,7 +132,8 @@ lumi = 6.68
 
 # if running binned, need to retrieve INPUT dataset to get correct uncertainties
 if args.binned:
-    f2 = ROOT.TFile.Open(f"../common/Xee_ee_{era}.input.root", "READ")
+    input_path = f"Xee_ee_{era}.input.root" if os.path.exists(f"Xee_ee_{era}.input.root") else f"../common/Xee_ee_{era}.input.root"
+    f2 = ROOT.TFile.Open(input_path, "READ")
     dataset = f2.Get("w").data("data_obs")
     # also retrieve luminosity
     lumi = f2.Get("w").var(f"luminosity_{era}").getVal()
@@ -128,6 +215,57 @@ channel_name = f"Xee_ee_{cat_id}_{era}"
 norm_fit_b = f2.Get("norm_fit_b")
 shapes_dir_b = f2.Get(f"shapes_fit_b/{channel_name}")
 
+# If the standard single-channel directory is not found, check if this is a split-region fit
+if not shapes_dir_b:
+    shapes_fit_b_dir = f2.Get("shapes_fit_b")
+    shapes_prefit_dir = f2.Get("shapes_prefit")
+    target_dir = shapes_fit_b_dir if shapes_fit_b_dir else shapes_prefit_dir
+    if target_dir:
+        dir_keys = [k.GetName() for k in target_dir.GetListOfKeys()]
+        if any(k.startswith("ch_CR_") for k in dir_keys) or (w1 and any(v.GetName().startswith("mass_SR") for v in w1.allVars())):
+            import subprocess
+            script_dir = os.path.dirname(os.path.abspath(__file__))
+            sw_plot_script = os.path.join(script_dir, "utilities", "plot_sliding_window_fit.py")
+            cmd_sw = [
+                sys.executable, sw_plot_script,
+                "-f", args.fit_file,
+                "-m", str(args.mass),
+                "-e", args.era,
+                "-o", os.path.join(args.output_folder, "s"),
+            ]
+            if args.tag:
+                cmd_sw.extend(["--tag", args.tag])
+            print(f">> Delegating sliding-window plot to: {' '.join(cmd_sw)}")
+            subprocess.run(cmd_sw, check=True)
+            os._exit(0)
+        elif any(k.startswith("ch_CR") or k.startswith("ch_SR") for k in dir_keys):
+            import subprocess
+            script_dir = os.path.dirname(os.path.abspath(__file__))
+            split_plot_script = os.path.join(script_dir, "utilities", "plot_split_regions_fit.py")
+
+            base_cmd = [
+                sys.executable, split_plot_script,
+                "-i", args.input,
+                "-f", args.fit_file,
+                "-m", str(args.mass),
+                "-c", str(args.cat_id),
+                "-r", args.region,
+                "--era", args.era,
+                "--binned", str(args.binned),
+            ]
+            if args.tag:
+                base_cmd.extend(["--tag", args.tag])
+
+            # Plot B-only to output_folder/b
+            b_folder = os.path.join(args.output_folder, "b")
+            subprocess.run(base_cmd + ["-o", b_folder, "--b_only"], check=True)
+
+            # Plot S+B to output_folder/s
+            s_folder = os.path.join(args.output_folder, "s")
+            subprocess.run(base_cmd + ["-o", s_folder], check=True)
+
+            os._exit(0)
+
 all_bkgs = []
 bkgs = {}
 bkg_norms = {}
@@ -157,18 +295,18 @@ c.Divide(1, 2)
 c.cd(1)
 ROOT.gPad.SetPad(0, 0.3, 1, 1)
 ROOT.gPad.SetBottomMargin(0.001)
-# ROOT.gPad.SetGrid()
+ROOT.gPad.SetGrid()
 c.cd(2)
 # ROOT.gPad.SetTopMargin(0)
 ROOT.gPad.SetPad(0, 0, 1, 0.3)
-# ROOT.gPad.SetGrid()
+ROOT.gPad.SetGrid()
 
 c.cd(1)
 
 m.setUnit("GeV")
 frame = m.frame(m_min, m_max)
 frame.SetTitle("")
-frame.GetXaxis().SetTitle("m(ee) [GeV]")
+frame.GetXaxis().SetTitle(r"m_{ee} [GeV]")
 frame.GetYaxis().SetTitle(f"Events / {round(bkgs['total_background'].GetBinWidth(1), 4)} GeV")
 
 dataset.plotOn(frame, ROOT.RooFit.DataError(error_type), ROOT.RooFit.MarkerSize(0.5))
@@ -321,7 +459,7 @@ pulls.SetMarkerSize(0.5)
 
 # change x-axis range to match the frame
 pulls.GetXaxis().SetLimits(frame.GetXaxis().GetXmin(), frame.GetXaxis().GetXmax())
-pulls.GetXaxis().SetTitle("m(ee) [GeV]")
+pulls.GetXaxis().SetTitle(r"m_{ee} [GeV]")
 pulls.GetXaxis().SetLabelSize(0.07)
 pulls.GetXaxis().SetTitleSize(0.1)
 pulls.GetYaxis().SetTitle("Pulls")
@@ -343,7 +481,7 @@ line.SetLineStyle(2)
 line.Draw("same")
 
 for ext in ['png', 'pdf']:
-    c.SaveAs(os.path.join(args.output_folder, "b", f"mu0_fit_b_M{args.mass:.1f}{tag_label}.{ext}"))
+    c.SaveAs(os.path.join(args.output_folder, "b", f"mu0_fit_b_M{mass_string}{tag_label}.{ext}"))
 
 candidate_all_funcs = candidate_resonant_bkgs + ["dy", "Zd", "total"]
 
@@ -409,7 +547,7 @@ frame = m.frame(
 # frame = m.frame(m_min, m_max)
 
 frame.SetTitle("") 
-frame.GetXaxis().SetTitle("m(ee) [GeV]")
+frame.GetXaxis().SetTitle(r"m_{ee} [GeV]")
 # frame.GetYaxis().SetTitle("Events / 6 MeV");
 
 dataset.plotOn(frame, ROOT.RooFit.DataError(error_type), ROOT.RooFit.MarkerSize(0.5), ROOT.RooFit.Binning(n_bins_fit))
@@ -555,7 +693,7 @@ pulls.SetMarkerSize(0.5)
 
 # change x-axis range to match the frame
 pulls.GetXaxis().SetLimits(frame.GetXaxis().GetXmin(), frame.GetXaxis().GetXmax())
-pulls.GetXaxis().SetTitle("m(ee) [GeV]")
+pulls.GetXaxis().SetTitle(r"m_{ee} [GeV]")
 pulls.GetXaxis().SetLabelSize(0.07)
 pulls.GetXaxis().SetTitleSize(0.1)
 pulls.GetYaxis().SetTitle("Pulls")
@@ -574,7 +712,7 @@ line.SetLineStyle(2)
 line.Draw("same")
 
 for ext in ['png', 'pdf']:
-    c2.SaveAs(os.path.join(args.output_folder, "s", "bernstein", f"mu0_fit_s_M{args.mass:.1f}{tag_label}.{ext}"))
+    c2.SaveAs(os.path.join(args.output_folder, "s", f"mu0_fit_s_M{mass_string}{tag_label}.{ext}"))
 
 # CLOSE ALL FILES
 f1.Close()

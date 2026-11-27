@@ -21,7 +21,7 @@ region_mass_ranges = {
     # "region2": {"min": 4.9, "max": 10.5},
     #
     "region0": {"min": 0.3, "max": 2.4},
-    "region1": {"min": 2.0, "max": 7.0}, #was [1.6, 7.0]
+    "region1": {"min": 1.6, "max": 7.0}, #was [1.6, 7.0]
     "region2": {"min": 6.0, "max": 12.0},
 }
 
@@ -193,10 +193,14 @@ elif args.cat == "inclusive":
         ] for era in eras
     }
 
-# masses = [f"{v:.1f}" for v in np.arange(0.1, 11.1, 0.1)]
-masses = [f"{v:.1f}" for v in np.arange(0.1, 12.9, 0.1)]
+masses = [f"{v:.1f}" for v in np.arange(0.1, 11.1, 0.1)]
+# # TEMPORARY: 
+# masses = [f"{v:.1f}" for v in np.arange(0.1, 12.9, 0.1)] + [f"{v:.2f}" for v in np.arange(1.91, 1.99, 0.01)] + [f"{v:.2f}" for v in np.arange(2.01, 2.05, 0.01)] # add extra points in region 0
 # select subrange belonging to processed region
 masses = [mass for mass in masses if is_mass_in_region(mass, args.region)]
+
+# # TEMPORARY: just process excess region
+# masses = [mass for mass in masses if float(mass) < 2.4 and float(mass) > 1.79]
 
 # masses = [f"{v:.1f}" for v in np.arange(0.5, 10.5, 0.1)]
 # masses = ch.ValsFromRange('3.0:10.0|2.0') # can't specify number of digits after the point
@@ -236,11 +240,13 @@ print('>> Adding systematics...')
 # cb.cp().signals().AddSyst(cb, 'electronID_syst', 'lnN', ch.SystMap()(id_variation_value))
 
 def id_syst_for_mass(mass, era, variation="electronID"):
-    nominal = w.var(f"Zd_M{mass:.1f}_expected_{era}").getVal()
-    down = w.var(f"Zd_M{mass:.1f}_expected_{variation}_down_{era}").getVal()
-    up = w.var(f"Zd_M{mass:.1f}_expected_{variation}_up_{era}").getVal()
+    mass_string = f"{mass:.1f}" if round(mass, 1) == round(mass, 2) else f"{mass:.2f}"
+
+    nominal = w.var(f"Zd_M{mass_string}_expected_{era}").getVal()
+    down = w.var(f"Zd_M{mass_string}_expected_{variation}_down_{era}").getVal()
+    up = w.var(f"Zd_M{mass_string}_expected_{variation}_up_{era}").getVal()
     if nominal <= 0:
-        raise RuntimeError(f"Non-positive nominal for M={mass:.1f}, era={era}")
+        raise RuntimeError(f"Non-positive nominal for M={mass_string}, era={era}")
     return (down / nominal, up / nominal)
 
 syst_map = ch.SystMap("era", "mass")
@@ -250,30 +256,6 @@ for mass in masses:
 
 cb.cp().signals().AddSyst(cb, "CMS_eff_e_id", "lnN", syst_map)
 # cb.cp().signals().AddSyst(cb, "electronID_syst", "lnN", syst_map)
-
-# Trigger SF 
-# ### first, determine highest variation across mass values AND between up/down
-# ### apply worst case scenario as lnN uncertainty on signal yield
-# id_variation_value = 1.0
-# for mass in masses:
-#     w_var_nominal = w.var(f"Zd_M{mass}_expected_{args.era}")
-#     w_var_up = w.var(f"Zd_M{mass}_expected_trigger_up_{args.era}")
-#     w_var_down = w.var(f"Zd_M{mass}_expected_trigger_down_{args.era}")
-#     if w_var_nominal and w_var_up and w_var_down:
-#         var_nominal, var_up, var_down = w_var_nominal.getVal(), w_var_up.getVal(), w_var_down.getVal()
-#         if var_nominal > 0:
-#             frac_up = 1 + abs(1 - var_up/var_nominal)
-#             frac_down = 1 + abs(1 - var_down/var_nominal)
-#             max_frac = max(frac_up, frac_down)
-#             if max_frac > id_variation_value:
-#                 id_variation_value = max_frac
-#         else:
-#             print(f"Warning: Nominal signal yield for mass {mass} is non-positive ({var_nominal}), skipping trigger SF systematic for this mass point.")
-#     else:
-#         print(f"Warning: Missing variables for mass {mass}: nominal={w_var_nominal}, up={w_var_up}, down={w_var_down}. Skipping trigger SF systematic for this mass point.")
-
-# print(f"Determined trigger SF systematic lnN value: {id_variation_value:.4f}")
-# cb.cp().signals().AddSyst(cb, 'triggerSF_syst', 'lnN', ch.SystMap()(id_variation_value))
 
 syst_map = ch.SystMap("era", "mass")
 for mass in masses:
@@ -343,7 +325,6 @@ for bkg in bkg_procs['ee']:
     for bins_tuple in cats[f'ee_{era}']:
         # cb.AddDatacardLineAtEnd(f"scale_{bkg}_{bins_tuple[1]}_{era} rateParam *       {bkg}       1 [0,10]")
         cb.AddDatacardLineAtEnd(f"CMS_EXO25020_bkgScale_{bkg}_{era} rateParam *       {bkg}       1 [0,10]")
-
 
 # # TEST: add rateParam to project limits to x10 luminosity (unblinded target)
 # cb.AddDatacardLineAtEnd(f"lumi_scale rateParam * * 10")

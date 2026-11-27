@@ -850,7 +850,7 @@ def plot_effs(funcs_to_draw, outname, use_old = False, use_crystalball=False, pl
             continue
         ax.plot(x, y_fit, linewidth=2, linestyle='--', alpha=0.8, label=label)
 
-    ax.set_xlabel("M($Z_D$) [GeV]", fontsize=24)
+    ax.set_xlabel(r"$m_{Z_D}$ [GeV]", fontsize=24)
     ax.set_ylabel("Efficiency [%]", fontsize=24)
     
     ymax = 17 if not plot_both and len(funcs_to_draw) < 5 else 20
@@ -1077,7 +1077,7 @@ def plot_trigger_PS_effs(funcs_to_draw, outname="trigger_PS_efficiency_vs_mass",
         ax.plot(x, y_fit * 100, linewidth=2, linestyle='--', color=nominal_color, alpha=0.8, label='_nolegend_')
         legend_handles.append(Line2D([], [], color=nominal_color, linestyle='--', label=label))
 
-    ax.set_xlabel("M($Z_D$) [GeV]", fontsize=24)
+    ax.set_xlabel(r"$m_{Z_D}$ [GeV]", fontsize=24)
     ax.set_ylabel("Trigger PS Reweight Eff. [%]", fontsize=24)
     
     # Range scaled for percentages (0 to ~105 to give a little headroom if it perfectly hits 100%)
@@ -1190,7 +1190,7 @@ def plot_acceptances(funcs_to_draw, outname = "acceptance_vs_mass", outfolder_ar
             y = fit_func(x)
         ax.plot(x, y, label=label, linewidth=2, linestyle="--")
 
-    ax.set_xlabel("M($Z_D$) [GeV]")
+    ax.set_xlabel(r"$m_{Z_D}$ [GeV]")
     ax.set_ylabel("Acceptance")
     # ax.set_ylim(0, 1)
     ax.set_ylim(6e-4, 0.15)
@@ -1248,7 +1248,7 @@ def plot_xsecs(funcs_to_draw, outname = "xsec_vs_mass", use_old = False, outfold
             y = fit_func(x)
         ax.plot(x, y, label=label, linewidth=2, linestyle="--")
 
-    ax.set_xlabel("M($Z_D$) [GeV]")
+    ax.set_xlabel(r"$m_{Z_D}$ [GeV]")
     ax.set_ylabel(r"$\sigma$ [pb]")
     y_max = 45
     if use_old:

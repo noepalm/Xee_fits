@@ -21,13 +21,13 @@ region_mass_ranges = {
     # "region2": {"min": 4.9, "max": 10.5},
     #
     "region0": {"min": 0.3, "max": 2.4},
-    "region1": {"min": 2.0, "max": 7.0}, #was [1.6, 7.0]
+    "region1": {"min": 1.6, "max": 7.0}, #was [1.6, 7.0]
     "region2": {"min": 6.0, "max": 12.0},
 }
 
-CUSTOM_MASS_MIN = 1.3 #1.6
-CUSTOM_MASS_MAX = 2.4 #2.2
-# N_SIGMAS_WINDOW = 5.0
+# CUSTOM_MASS_MIN = 1.3 #1.6
+# CUSTOM_MASS_MAX = 2.4 #2.2
+N_SIGMAS_WINDOW = 5.0
 
 def is_mass_in_region(mass, region):
     mass = float(mass)
@@ -37,12 +37,17 @@ def is_mass_in_region(mass, region):
         print("Warning: Invalid region specified for mass range check. Returning False.")
         return False
 
-def create_sliced_mass_workspace(base_ws, mass_str, era, chn):
+def create_sliced_mass_workspace(base_ws, mass_str, era, chn, sigma=None):
     m_val = float(mass_str)
 
     # 1. Retrieve resolution
-    sig_sigma_var = base_ws.obj(f"sigma_test_M{mass_str.replace('.', 'p')}_{era}")
-    sigma = sig_sigma_var.evaluate() if sig_sigma_var else 0.02 * m_val
+    # sig_sigma_var = base_ws.obj(f"sigma_test_M{mass_str.replace('.', 'p')}_{era}")
+    # sigma = sig_sigma_var.evaluate() if sig_sigma_var else 0.02 * m_val
+
+    if sigma is None:
+        sig_sigma_var = base_ws.obj(f"sigma_test_M{mass_str.replace('.', 'p')}_{era}")
+        sigma = sig_sigma_var.evaluate() if sig_sigma_var else 0.02 * m_val
+    print("DEBUG: used sigma = ", sigma, "for mass", m_val, "in era", era, "and channel", chn, "; is 2%? ", np.isclose(sigma, 0.02 * m_val) if sigma is not None else False)
 
     # 2. Build local workspace
     ws_slice = R.RooWorkspace("w")
@@ -56,10 +61,10 @@ def create_sliced_mass_workspace(base_ws, mass_str, era, chn):
     if is_binned:
         # Snap boundaries to the exact parent binning
         orig_binning = orig_mass_var.getBinning()
-        # raw_min = max(parent_min, m_val - N_SIGMAS_WINDOW * sigma)
-        # raw_max = min(parent_max, m_val + N_SIGMAS_WINDOW * sigma)
-        raw_min = CUSTOM_MASS_MIN
-        raw_max = CUSTOM_MASS_MAX
+        raw_min = max(parent_min, m_val - N_SIGMAS_WINDOW * sigma)
+        raw_max = min(parent_max, m_val + N_SIGMAS_WINDOW * sigma)
+        # raw_min = CUSTOM_MASS_MIN
+        # raw_max = CUSTOM_MASS_MAX
 
         # Clamp bin indices to valid parent range [0, n_bins - 1]
         max_bin_idx = orig_binning.numBins() - 1
@@ -380,8 +385,65 @@ masses = [f"{v:.1f}" for v in np.arange(0.1, 12.9, 0.1)]
 # select subrange belonging to processed region
 masses = [mass for mass in masses if is_mass_in_region(mass, args.region)]
 
-# # TEMPORARY: only process 1.7, 5.0, 7.1 for debugging
-masses = [mass for mass in masses if mass in ["1.8", "1.9", "2.0", "2.1"]]
+# # # TEMPORARY: only process 1.7, 5.0, 7.1 for debugging
+# masses = [mass for mass in masses if mass in ["1.8", "1.9", "2.0", "2.1"]]
+
+# Check if sliding window (and hence resolution sigma) is strictly needed
+# If running on a fixed custom window (CUSTOM_MASS_MIN/MAX uncommented or N_SIGMAS_WINDOW None),
+# we do not fetch other datasets.
+use_sliding_window = (
+    "CUSTOM_MASS_MIN" not in globals()
+    and "CUSTOM_MASS_MAX" not in globals()
+    and "N_SIGMAS_WINDOW" in globals()
+    and N_SIGMAS_WINDOW is not None
+)
+
+sigma_per_mass = {}
+other_files = []
+if use_sliding_window:
+    eras_all = ["2022", "2022EE", "2023", "2023BPix"]
+    other_workspaces = {}
+    for era_iter in eras_all:
+        if era_iter == args.era:
+            other_workspaces[era_iter] = w
+        else:
+            if args.data:
+                if args.withSyst:
+                    era_input_dir = f'/eos/home-n/npalmeri/DiEleAnalyzer/Xee_fits/background_modelling/datasets/{args.folder_tag}/{era_iter}/'
+                else:
+                    era_input_dir = '/eos/home-n/npalmeri/DiEleAnalyzer/Xee_fits/background_modelling/datasets/'
+            else:
+                era_input_dir = '/eos/home-n/npalmeri/DiEleAnalyzer/Xee_fits/background_modelling/datasets/nanov15_overlap/'
+            
+            era_dataset_name = f"dataset{sample_suffix}_{args.region}{binned_suffix}{bkg_scale_suffix}{reweight_suffix}{data_suffix}{input_tag_suffix}_{era_iter}{envelope_suffix}_full.root"
+            era_file_path = os.path.join(era_input_dir, era_dataset_name)
+            if os.path.exists(era_file_path):
+                f_other = R.TFile.Open(era_file_path, "READ")
+                if f_other and not f_other.IsZombie():
+                    other_files.append(f_other)
+                    other_workspaces[era_iter] = f_other.Get("w")
+                else:
+                    print(f"Warning: Could not open dataset file for era {era_iter} at {era_file_path}")
+            else:
+                print(f"Warning: Dataset file for era {era_iter} does not exist at {era_file_path}")
+
+    print(">> Precomputing average resolution (sigma) across eras for each mass point...")
+    for mass in masses:
+        m_val = float(mass)
+        mass_tag = mass.replace(".", "p")
+        sigmas_for_m = []
+        for era_iter in eras_all:
+            ws_iter = other_workspaces.get(era_iter)
+            if ws_iter:
+                sig_var = ws_iter.obj(f"sigma_test_M{mass_tag}_{era_iter}")
+                if sig_var:
+                    sigmas_for_m.append(sig_var.evaluate())
+        if len(sigmas_for_m) > 0:
+            avg_sigma = float(np.mean(sigmas_for_m))
+        else:
+            avg_sigma = 0.02 * m_val
+        sigma_per_mass[mass] = avg_sigma
+        print(f">> Mass {mass}: average resolution across eras = {avg_sigma:.6f} (retrieved {len(sigmas_for_m)}/{len(eras_all)} eras)")
 
 # Per-mass background processes
 # Only add a resonance if |mass - res_mass| <= 5 * res_sigma
@@ -657,14 +719,19 @@ for era in eras:
                         # Fallback to process name without suffix if not found
                         pdf = w.pdf(bkg_proc)
 
-                    sig_sigma_var = w.obj(f"sigma_test_M{mass.replace('.', 'p')}_{era}")
-                    sigma = sig_sigma_var.evaluate() if sig_sigma_var else 0.02 * float(mass)
+                    # sig_sigma_var = w.obj(f"sigma_test_M{mass.replace('.', 'p')}_{era}")
+                    # sigma = sig_sigma_var.evaluate() if sig_sigma_var else 0.02 * float(mass)
+
+                    sigma = sigma_per_mass.get(mass)
+                    if sigma is None:
+                        sig_sigma_var = w.obj(f"sigma_test_M{mass.replace('.', 'p')}_{era}")
+                        sigma = sig_sigma_var.evaluate() if sig_sigma_var else 0.02 * float(mass)
 
                     m_val = float(mass)
-                    # raw_min = m_val - 5.0 * sigma
-                    # raw_max = m_val + 5.0 * sigma
-                    raw_min = CUSTOM_MASS_MIN
-                    raw_max = CUSTOM_MASS_MAX
+                    raw_min = m_val - N_SIGMAS_WINDOW * sigma
+                    raw_max = m_val + N_SIGMAS_WINDOW * sigma
+                    # raw_min = CUSTOM_MASS_MIN
+                    # raw_max = CUSTOM_MASS_MAX
 
                     # Clamp boundaries strictly within the original observable range
                     window_min = max(parent_min, raw_min)
@@ -736,11 +803,13 @@ if not os.path.exists(outfolder):
 
 print('>> Creating per-mass sliced input workspaces and updating card observations...', flush=True)
 # 1. Update observations per mass point
+sliced_workspaces = {}
 for mass in masses:
     for era in eras:
         for chn in chns:
             # Create the sliced workspace in memory
-            sliced_ws = create_sliced_mass_workspace(w, mass, era, chn)
+            sliced_ws = create_sliced_mass_workspace(w, mass, era, chn, sigma=sigma_per_mass.get(mass))
+            sliced_workspaces[(mass, era, chn)] = sliced_ws
             
             # Update CombineHarvester observation rate for this mass
             sliced_data = sliced_ws.data("data_obs")
@@ -767,7 +836,9 @@ for mass in masses:
             target_path = os.path.join(mass_dir, f"Xee_{chn}_{era}.input.root")
             
             # Recreate or save the sliced workspace
-            sliced_ws = create_sliced_mass_workspace(w, mass, era, chn)
+            sliced_ws = sliced_workspaces.get((mass, era, chn))
+            if sliced_ws is None:
+                sliced_ws = create_sliced_mass_workspace(w, mass, era, chn, sigma=sigma_per_mass.get(mass))
             sliced_ws.writeToFile(target_path, True)
 
 #######################################

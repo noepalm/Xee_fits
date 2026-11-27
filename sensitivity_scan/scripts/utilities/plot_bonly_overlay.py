@@ -11,6 +11,13 @@ cms_palette = [
     "#7a21dd",
 ]
 
+LUMI_BY_ERA = {
+    "2022": 7.73,
+    "2022EE": 26.62,
+    "2023": 14.54,
+    "2023BPix": 9.68,
+    "allYears": 58.6,
+}
 
 BKG_FUNCTIONS = [
     ("chebyshev", "Chebyshev", cms_palette[0]),
@@ -106,7 +113,7 @@ def main():
     x_min, x_max = mass.getMin(), mass.getMax()
     frame = mass.frame(ROOT.RooFit.Range(x_min, x_max), ROOT.RooFit.Bins(450))
     frame.SetTitle("")
-    frame.GetXaxis().SetTitle("m(ee) [GeV]")
+    frame.GetXaxis().SetTitle(r"m_{ee} [GeV]")
     frame.GetYaxis().SetTitle("Events")
     frame.GetXaxis().SetLabelSize(0)
 
@@ -174,7 +181,7 @@ def main():
     legend.Draw()
 
     title = f"B-only fit ({args.category}, {args.region}, {args.era})"
-    frame.SetTitle(title)
+    # frame.SetTitle(title)
 
     cms = ROOT.TLatex()
     cms.SetNDC()
@@ -193,7 +200,7 @@ def main():
     meta.SetTextFont(42)
     meta.SetTextSize(0.035)
     meta.SetTextAlign(31)
-    meta.DrawLatex(0.90, 0.92, f"13.6 TeV, {args.era}")
+    meta.DrawLatex(0.90, 0.92, f"{LUMI_BY_ERA[args.era]:.2f} fb^{{-1}} (13.6 TeV)")
 
     # change y-axis range to 1.1 of max, 0.9 of min
     y_max = frame.GetMaximum() * 1.3
@@ -217,7 +224,7 @@ def main():
 
     pull_frame = mass.frame(ROOT.RooFit.Range(x_min, x_max), ROOT.RooFit.Bins(350))        
     pull_frame.SetTitle("")
-    pull_frame.GetXaxis().SetTitle("m(ee) [GeV]")
+    pull_frame.GetXaxis().SetTitle(r"m_{ee} [GeV]")
     pull_frame.GetXaxis().SetLabelSize(0.2)
     pull_frame.GetXaxis().SetTitleSize(0.22)
     pull_frame.GetYaxis().SetLabelSize(0.2)
@@ -238,7 +245,7 @@ def main():
         pull_hist.SetMarkerSize(0.7)
 
         pull_hist.SetTitle("")
-        pull_hist.GetXaxis().SetTitle("m(ee) [GeV]")
+        pull_hist.GetXaxis().SetTitle(r"m_{ee} [GeV]")
         pull_hist.GetYaxis().SetTitle("Pull")
         pull_hist.GetXaxis().SetLabelSize(0.10)
         pull_hist.GetXaxis().SetTitleSize(0.11)

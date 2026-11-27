@@ -23,6 +23,7 @@ class FitRegion:
     background_fractions: List[float] = None # Fractions for each background
     background_resonant_data: Union[str, Dict[str, str]] = ""
     description: str = ""
+    nbins: int = 450
     
     def __post_init__(self):
         """Validate the region configuration"""
@@ -110,6 +111,7 @@ class BackgroundModelConfig:
         self.fit_data = False  # Use data for fitting/plotting (default: use MinBias)
         self.freeze_bkg_sidebands = False
         self.floating_resonant = False
+        self.signal_model_res = False
         self.fit_jpsi_first = False
         self.fit_jpsi_prompt = False
         self.no_res = False  # Use only sidebands, exclude resonant regions
@@ -164,25 +166,25 @@ class BackgroundModelConfig:
                 #4.6 (original), 6 (new test)
                 backgrounds=["jpsi", "psi2s"],
                 background_fractions=[0.7],
-                # background_resonant_data = f'/eos/home-n/npalmeri/www/DiElectron/PS_reweighting/nanov15/per_subera/260807/promptJpsi_allCorrections/zsnap/era{self.era}/base_7_full/',
-                background_resonant_data = f'/eos/home-n/npalmeri/www/DiElectron/PS_reweighting/nanov15/per_subera/260727/promptJpsi_allCorrections/zsnap/era{self.era}/base_7_full/',
+                background_resonant_data = f'/eos/home-n/npalmeri/www/DiElectron/PS_reweighting/nanov15/per_subera/260807/promptJpsi_allCorrections/zsnap/era{self.era}/base_7_full/',
+                # background_resonant_data = f'/eos/home-n/npalmeri/www/DiElectron/PS_reweighting/nanov15/per_subera/260727/promptJpsi_allCorrections/zsnap/era{self.era}/base_7_full/',
                 description="Main analysis region containing J/psi and psi(2S)",
             ),
             "region2": FitRegion(
                 name="region2", 
                 display_name="Right Background Region (4.2-12.0 GeV)",
-                range=(6.0, 12.0), #3.8 for overlap, 4.2 for strict
+                range=(6.0, 20.0), #3.8 for overlap, 4.2 for strict
                 sidebands=[
                     (6.0, 8.5),
-                    (9.6, 12.0),
+                    (9.6, 20.0),
                 ], #3.8-11 (original), 4.9-10.5 (first alternative)
                 backgrounds=["upsilon1s", "upsilon2s"],
                 background_fractions=[0.7],
                 # backgrounds=["upsilon1s"],
                 # background_fractions=[],
-                # background_resonant_data = f'/eos/home-n/npalmeri/www/DiElectron/PS_reweighting/nanov15/per_subera/260807/promptUpsilon_allCorrections/zsnap/era{self.era}/base_7_full/',
-                background_resonant_data = f'/eos/home-n/npalmeri/www/DiElectron/PS_reweighting/nanov15/per_subera/260727/promptUpsilon_allCorrections/zsnap/era{self.era}/base_7_full/', #DEFAULT, for unblinding (has both Y(1S) and Y(2S))
-                # background_resonant_data = f'/eos/home-n/npalmeri/www/DiElectron/PS_reweighting/nanov15/per_subera/260727/signal_model_allCorrections/zsnap/era{self.era}/base_15_full/upsilon/', # FOR MC TESTS, has Y(1S) only
+                # background_resonant_data = f'/eos/home-n/npalmeri/www/DiElectron/PS_reweighting/nanov15/per_subera/260807/promptUpsilon_allCorrections/zsnap/era{self.era}/base_7_full/', #DEFAULT, for unblinding (has both Y(1S) and Y(2S))
+                # background_resonant_data = f'/eos/home-n/npalmeri/www/DiElectron/PS_reweighting/nanov15/per_subera/260727/promptUpsilon_allCorrections/zsnap/era{self.era}/base_7_full/',
+                background_resonant_data = f'/eos/home-n/npalmeri/www/DiElectron/PS_reweighting/nanov15/per_subera/260727/signal_model_allCorrections/zsnap/era{self.era}/base_15_full/upsilon/', # FOR MC TESTS, has Y(1S) only
                 description="High mass background region"
             ),
             "full": FitRegion(
@@ -194,6 +196,24 @@ class BackgroundModelConfig:
                     (3.8, 15)
                 ],
                 description="Complete mass range"
+            ),
+            "region_full": FitRegion(
+                name="region_full",
+                display_name="Full Mass Range (0.3-20.0 GeV)",
+                range=(0.3, 20.0),
+                sidebands=[],
+                backgrounds=["phi", "omega", "jpsi", "psi2s", "upsilon1s", "upsilon2s"],
+                background_fractions=[0.2, 0.2, 0.2, 0.2, 0.2],
+                background_resonant_data={
+                    "phi": f"/eos/home-n/npalmeri/www/DiElectron/PS_reweighting/nanov15/per_subera/260807/minbias_resonant_allCorrections/zsnap/era{self.era}/phi_8_PhiResonance/",
+                    "omega": f"/eos/home-n/npalmeri/www/DiElectron/PS_reweighting/nanov15/per_subera/260807/minbias_resonant_allCorrections/zsnap/era{self.era}/omega_8_OmegaResonance/",
+                    "jpsi": f"/eos/home-n/npalmeri/www/DiElectron/PS_reweighting/nanov15/per_subera/260807/promptJpsi_allCorrections/zsnap/era{self.era}/base_7_full/",
+                    "psi2s": f"/eos/home-n/npalmeri/www/DiElectron/PS_reweighting/nanov15/per_subera/260807/promptJpsi_allCorrections/zsnap/era{self.era}/base_7_full/",
+                    "upsilon1s": f"/eos/home-n/npalmeri/www/DiElectron/PS_reweighting/nanov15/per_subera/260807/promptUpsilon_allCorrections/zsnap/era{self.era}/base_7_full/",
+                    "upsilon2s": f"/eos/home-n/npalmeri/www/DiElectron/PS_reweighting/nanov15/per_subera/260807/promptUpsilon_allCorrections/zsnap/era{self.era}/base_7_full/",
+                },
+                description="Debug full mass range region with all resonances",
+                nbins=3940,
             )
         }
         
@@ -1104,7 +1124,7 @@ class BackgroundModelConfig:
         binning_suffix = "_binned" if self.use_binned else ""
         reweight_suffix = "" if self.use_reweighting else "_noReweight" 
         tag_suffix = f"_{self.tag}" if self.tag else ""
-        envelope_suffix = "_envelope" if self.chosen_bkg_function == -1 else ""
+        envelope_suffix = "_envelope" if (self.chosen_bkg_function == -1 and not getattr(self, 'save_datasets_only', False)) else ""
         folder_tag_prefix = f"{self.folder_tag}/" if self.folder_tag else ""
 
         # Single workspace file contains all categories
@@ -1118,7 +1138,7 @@ class BackgroundModelConfig:
         binning_suffix = "_binned" if self.use_binned else ""
         reweight_suffix = "" if self.use_reweighting else "_noReweight" 
         tag_suffix = f"_{self.tag}" if self.tag else ""
-        envelope_suffix = "_envelope" if self.chosen_bkg_function == -1 else ""
+        envelope_suffix = "_envelope" if (self.chosen_bkg_function == -1 and not getattr(self, 'save_datasets_only', False)) else ""
         folder_tag_prefix = f"{self.folder_tag}/" if self.folder_tag else ""
         
         # Single workspace file contains all categories

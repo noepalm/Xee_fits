@@ -128,7 +128,13 @@ class BackgroundAnalysis:
         #     m.setBins(350)
         # else:
         #     m.setBins(450)
-        m.setBins(450)
+        nbins = 450
+        if fit_region_name != "":
+            fit_region = self.config.get_fit_region(fit_region_name)
+            if fit_region and hasattr(fit_region, 'nbins') and fit_region.nbins:
+                nbins = fit_region.nbins
+        m.setBins(nbins)
+        print(f"✅ Mass variable configured with {nbins} bins in [{m.getMin()}, {m.getMax()}] GeV")
         self.output_workspace.Import(m, ROOT.RooCmdArg())
         
         signal_file.Close()
@@ -273,11 +279,21 @@ class BackgroundAnalysis:
         self.config.corrected = args.corrected
         self.config.freeze_bkg_sidebands = args.freeze_bkg_sidebands
         self.config.floating_resonant = args.floating_resonant
+        if args.signal_model_res is None:
+            self.config.signal_model_res = []
+        elif len(args.signal_model_res) == 0:
+            self.config.signal_model_res = ["all"]
+        else:
+            res_list = []
+            for item in args.signal_model_res:
+                res_list.extend([x.strip() for x in item.split(",") if x.strip()])
+            self.config.signal_model_res = res_list
         self.config.fit_jpsi_first = args.fit_jpsi_first
         self.config.fit_jpsi_prompt = args.fit_jpsi_prompt
         self.config.set_background_function(args.bkg_function)
         self.config.use_reweighting = not args.no_reweighting
         self.config.no_res = args.no_res
+        self.config.save_datasets_only = getattr(args, 'save_datasets_only', False)
         self.config.chosen_fit_region = self.config.get_fit_region(args.fit_region) if args.fit_region else None
         self.config.blinded = args.blinded
         # TODO FIXME: currently it's Background Config blabla that returns dataset path -- that makes no sense, it's DatasetCreator's duty
@@ -462,12 +478,12 @@ class BackgroundAnalysis:
             )
             main_dataset_path = main_creator.create_full_dataset()
             
-            # Create J/psi dataset if needed
-            if self.config.fit_jpsi_prompt:
+            # Create resonant datasets if needed
+            if self.config.fit_jpsi_prompt or getattr(self.config, 'save_datasets_only', False):
                 if cached_datasets is not None:
-                    print("\n2. Using cached J/psi datasets...")
+                    print("\n2. Using cached resonant datasets...")
                 else:
-                    print("\n2. Creating J/psi dataset...")
+                    print("\n2. Creating resonant datasets...")
                     
                 jpsi_creator = DatasetCreator(
                     use_data=False,
@@ -902,7 +918,7 @@ def create_argument_parser():
     
     # Fitting options
     parser.add_argument("--fit_region", default="region1", 
-                       choices=["region1", "region0", "region2", "region2_restricted", "full"],
+                       choices=["region1", "region0", "region2", "region2_restricted", "full", "region_full"],
                        help="Pick fit region")
     parser.add_argument("--bkg_function", default=-1, type=int, #choices=[-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17],
                        help="Choose background function (0: Bernstein, 1: Poly×Exp, 2: Sum Exp, 3: Simple Exp; 4: Chebyshev, 5: Bernstein + exp, 6: modified BW. -1 for all)")
@@ -912,6 +928,8 @@ def create_argument_parser():
                        help="Freeze background parameters from sideband fit")
     parser.add_argument("--floating_resonant", action="store_true", default=False,
                        help="Use floating resonant background parameters")
+    parser.add_argument("--signal_model_res", nargs="*", default=None,
+                       help="Use signal model tail parameters for resonant backgrounds (specify resonances, e.g. --signal_model_res psi2s, or pass flag without args for all)")
     parser.add_argument("--fit_jpsi_first", action="store_true", default=False,
                        help="Fit J/psi component first")
     parser.add_argument("--fit_jpsi_prompt", action="store_true", default=False,
@@ -937,6 +955,8 @@ def create_argument_parser():
                        help="Run complete analysis (create datasets + fit + plot)")
     parser.add_argument("--fit_only", action="store_true", default=False,
                        help="Run fitting only (assumes datasets exist)")
+    parser.add_argument("--save_datasets_only", "--skip_fitting", action="store_true", default=False,
+                       help="Skip all fitting stages and only create/save datasets (data, minbias, resonant MCs) and signal model quantities")
     
     return parser
 
@@ -973,7 +993,7 @@ def main():
         
         print("DEBUG: SETTING ANALYZER COMPLETED", flush=True)
 
-        if args.bkg_function < 0:
+        if not args.save_datasets_only and args.bkg_function < 0:
             # TEMPORARY: only works for inclusive category for now
             if args.categories != "inclusive":
                 print("❌ Background function envelope (-1) currently only supported for 'inclusive' category")
@@ -998,13 +1018,13 @@ def main():
                 return True
         
         # Create output workspace if we need to do dataset creation or full analysis
-        if args.create_datasets or args.full_analysis or args.cached:
+        if args.create_datasets or args.full_analysis or args.cached or args.save_datasets_only:
             if not analysis.create_output_workspace(args.tag, args.fit_region):
                 print("❌ Failed to create output workspace")
                 return 1
         
         # Step 1: Create or load cached datasets
-        if args.create_datasets or args.full_analysis:
+        if args.create_datasets or args.full_analysis or args.save_datasets_only:
             if args.cached:
                 # Try to load cached datasets first
                 print("🔄 Attempting to use cached datasets...")
@@ -1026,6 +1046,15 @@ def main():
                 if not analysis.create_datasets():
                     print("Dataset creation failed!")
                     return 1
+        
+        # When --save_datasets_only is passed, stop short of fitting and save the workspace
+        if args.save_datasets_only:
+            print("🚀 --save_datasets_only specified: skipping all fitting stages and saving workspace.")
+            if not analysis.save_output_workspace():
+                print("❌ Failed to save output workspace")
+                return 1
+            print("🎉 Datasets successfully saved to output workspace!")
+            return 0
         
         print("DEBUG: dataset created successfully. Moving onto fit.", flush=True)
         # Step 2: Run fitting analysis

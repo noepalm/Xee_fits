@@ -1,0 +1,25 @@
+{
+  "regions": {
+    "region0": {
+      "min": 0.3,
+      "max": 2.25,
+      "min_limit": 0.3,
+      "max_limit": 2.25,
+      "description": "Low-mass region: 0.4 - 2.2 GeV"
+    },
+    "region1": {
+      "min": 2.25,
+      "max": 6.45,
+      "min_limit": 2.25,
+      "max_limit": 6.45,
+      "description": "Intermediate-mass region: 2.3 - 6.4 GeV"
+    },
+    "region2": {
+      "min": 6.45,
+      "max": 10.5,
+      "min_limit": 6.45,
+      "max_limit": 10.5,
+      "description": "High-mass region: 6.5 - 10.5 GeV"
+    }
+  }
+}

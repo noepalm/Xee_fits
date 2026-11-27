@@ -232,7 +232,7 @@ def make_summary_grid_plot(output_dir, era, truth_results, regions, extra_tag, n
         ax_r.set_title(f"Truth {truth_label}")
         ax_r.grid(alpha=0.3)
         ax_pull.grid(alpha=0.3)
-        ax_pull.set_xlabel("Mass [GeV]")
+        ax_pull.set_xlabel(r"$m_{ee}$ [GeV]"r)
 
         if len(regions) == 1:
             low, high = REGION_BOUNDS[regions[0]]
@@ -468,16 +468,16 @@ def main():
     #         if not zoom_ok:
     #             print(f"No points found for {region}, skipping zoom plot")
 
-    make_r_distribution_plots(
-        output_dir=output_dir,
-        era=args.era,
-        category=args.category,
-        regions=args.regions,
-        truth_files=truth_files,
-        truth_results=truth_results,
-        extra_tag=extra_tag,
-        nominal_r=args.nominal_r,
-    )
+    # make_r_distribution_plots(
+    #     output_dir=output_dir,
+    #     era=args.era,
+    #     category=args.category,
+    #     regions=args.regions,
+    #     truth_files=truth_files,
+    #     truth_results=truth_results,
+    #     extra_tag=extra_tag,
+    #     nominal_r=args.nominal_r,
+    # )
 
 
 if __name__ == "__main__":

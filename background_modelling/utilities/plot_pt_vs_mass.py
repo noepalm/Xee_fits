@@ -458,7 +458,7 @@ def plot_pt_vs_mass(
         zorder=10,
     )
 
-    ax.set_xlabel(r"$M(Z_D)$ [GeV]")
+    ax.set_xlabel(r"$m_{Z_D}$ [GeV]")
     ax.set_ylabel(r"$\langle p_T \rangle$ [GeV]")
 
     # X-axis limits and ticks
@@ -558,7 +558,7 @@ def plot_era_comparison(
     all_handles = era_handles + [Line2D([0], [0], color="none", label="")] + style_handles
     ax.legend(handles=all_handles, loc="upper left", fontsize=14, frameon=False)
 
-    ax.set_xlabel(r"$M(Z_D)$ [GeV]")
+    ax.set_xlabel(r"$m_{Z_D}$ [GeV]")
     ax.set_ylabel(r"$\langle p_T \rangle$ [GeV]")
     ax.tick_params(axis="both", which="major", labelsize=18)
     if xlim:

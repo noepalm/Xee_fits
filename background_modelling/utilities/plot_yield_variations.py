@@ -57,15 +57,16 @@ def summarize_min_variations(up_values, down_values):
     return min_up_frac, min_down_frac, min_up_percent, min_down_percent
 
 
-def plot_variation(masses, up_values, down_values, up_label, down_label, ylabel, output_path):
+def plot_variation(masses, up_values, down_values, up_label, down_label, ylabel, output_path, era):
     fig, ax = plt.subplots(figsize=(10, 10))
     ax.plot(masses, up_values, label=up_label, marker="o", markersize=3)
     ax.plot(masses, down_values, label=down_label, marker="o", markersize=3)
-    ax.set_xlabel("$M(Z_D)$ [GeV]")
+    # ax.set_xlabel("$m_{Z_D}$ [GeV]")
+    ax.set_xlabel("$m_X$ [GeV]")
     ax.set_ylabel(ylabel)
     ax.legend()
     ax.grid()
-    hep.cms.label(loc=0, data=False, label="Preliminary", com=13.6, ax=ax)
+    hep.cms.label(loc=0, data=False, label="Preliminary", com=13.6, ax=ax, year=era)
 
     for ext in ["png", "pdf"]:
         fig.savefig(output_path.with_suffix(f".{ext}"))
@@ -164,6 +165,7 @@ for era in ["2022", "2022EE", "2023", "2023BPix"]:
             variation["down_label"],
             "Varied/Nominal yield",
             Path(outfolder) / variation["output_base"],
+            era
         )
 
         plot_variation(
@@ -174,6 +176,7 @@ for era in ["2022", "2022EE", "2023", "2023BPix"]:
             variation["down_label"],
             "Abs(1 - variation/nominal yield) [%]",
             Path(outfolder) / f"{variation['output_base']}_minus1",
+            era
         )
 
     f.Close()

@@ -191,6 +191,17 @@ def mass_is_selected(mass, selector):
 # ============================================================================
 
 
+def is_valid_root_file(path, min_size=1000):
+    if not os.path.exists(path):
+        return False
+    try:
+        if os.path.getsize(path) < min_size:
+            return False
+    except OSError:
+        return False
+    return True
+
+
 def run_gof_job(job, mode, n_toys):
     workdir = str(Path(job["workdir"]).resolve())
     txt_file = job["txt_file"]
@@ -250,6 +261,33 @@ def run_gof_job(job, mode, n_toys):
     else:
         job_log_sections.append(f"SKIP: workspace exists, not running text2workspace: {root_path}\n")
 
+    eras_for_freeze = ["2022", "2022EE", "2023", "2023BPix"]
+
+    #### FOR SLIDING WINDOW
+    # 1. Parameter ranges [0, 10] separated by colons
+    param_ranges = ":".join(
+        [f"t{i}_{era}_envelope=0,10" for i in range(15) for era in eras_for_freeze]
+        + [f"a{i}_{era}_envelope=0,10" for i in range(15) for era in eras_for_freeze]
+    )
+
+    # 2. Initial values (low orders = 0.001, higher orders = 0)
+    set_params = ",".join(
+        [f"t{i}_{era}_envelope=0.001" for i in range(2) for era in eras_for_freeze]
+        + [f"t{i}_{era}_envelope=0" for i in range(2, 15) for era in eras_for_freeze]
+        + [f"a{i}_{era}_envelope=0.001" for i in range(3) for era in eras_for_freeze]
+        + [f"a{i}_{era}_envelope=0" for i in range(3, 15) for era in eras_for_freeze]
+        + [f"CMS_scale_e=3"]
+        # + [f"CMS_EXO25020_bkgEnvelopeIdx_{era}=1" for era in eras_for_freeze]
+    )
+
+    # 3. Freeze higher orders
+    freeze_params = ",".join(
+        [f"t{i}_{era}_envelope" for i in range(2, 15) for era in eras_for_freeze]
+        + [f"a{i}_{era}_envelope" for i in range(3, 15) for era in eras_for_freeze]
+        + [f"CMS_scale_e"]
+        # + [f"CMS_EXO25020_bkgEnvelopeIdx_{era}" for era in eras_for_freeze]
+    )
+
     gof_log = os.path.join(workdir, f"gof_{cat_name}{fit_tag_label}_{era}_{region}_{mode}.log")
     gof_name = f"_{cat_name}{fit_tag_label}_{era}_{region}_{mode}"
     gof_cmd = [
@@ -257,8 +295,13 @@ def run_gof_job(job, mode, n_toys):
         "-M", "GoodnessOfFit",
         "--algo", "saturated",
         "--cminDefaultMinimizerStrategy", "0",
+        "--X-rtd", "MINIMIZER_freezeDisassociatedParams",
+        "--cminRunAllDiscreteCombinations",
+        "--rMin", "-30",
+        "--rMax", "30",
         root_file,
-        "--setParameterRanges", f"mass={min_mass},{max_mass}",
+        # "--setParameters", set_params,
+        # "--freezeParameters", freeze_params,
         "-n", gof_name,
         "-m", str(mass_label),
         "-v", "1",
@@ -266,24 +309,49 @@ def run_gof_job(job, mode, n_toys):
     if mode == "toys":
         gof_cmd.extend(["-t", str(n_toys), "--toysFreq"])
 
-    gof_out = os.path.join(
-        workdir,
-        f"higgsCombine{gof_name}.GoodnessOfFit.mH{mass_label}.root",
-    )
     gof_out_glob = f"higgsCombine{gof_name}.GoodnessOfFit.mH*.root"
-    if caching and os.path.exists(gof_out):
-        job_log_sections.append(f"SKIP: cached GoF output exists: {gof_out}\n")
+
+    def find_valid_gof_files(directory):
+        return [str(p) for p in Path(directory).glob(gof_out_glob) if is_valid_root_file(str(p))]
+
+    cached_files = find_valid_gof_files(workdir) or find_valid_gof_files(dest_mass_dir)
+    if caching and cached_files:
+        job_log_sections.append(f"SKIP: cached GoF output exists: {cached_files[0]}\n")
     else:
-        job_log_sections.append(f"Output file {gof_out} not found. Running GoodnessOfFit.")
+        for old_f in Path(workdir).glob(gof_out_glob):
+            try:
+                old_f.unlink()
+            except OSError:
+                pass
+        job_log_sections.append(f"Running GoodnessOfFit {mode}.\n")
         try:
             with open(gof_log, "w") as f:
                 subprocess.run(gof_cmd, stdout=f, stderr=subprocess.STDOUT, check=True, cwd=workdir)
             trim_file_to_head_tail(gof_log)
         except subprocess.CalledProcessError:
+            for old_f in Path(workdir).glob(gof_out_glob):
+                try:
+                    old_f.unlink()
+                except OSError:
+                    pass
             trim_file_to_head_tail(gof_log)
             flush_job_log()
             copy_job_log_to_output()
             return (False, f"GoodnessOfFit failed for {cat_name} M{mass} ({era}, {region})")
+
+    valid_candidates = find_valid_gof_files(workdir)
+    if not valid_candidates:
+        if caching and cached_files:
+            valid_candidates = cached_files
+        else:
+            for old_f in Path(workdir).glob(gof_out_glob):
+                try:
+                    old_f.unlink()
+                except OSError:
+                    pass
+            flush_job_log()
+            copy_job_log_to_output()
+            return (False, f"GoodnessOfFit {mode} produced invalid/truncated root file for {cat_name} M{mass} ({era}, {region})")
 
     combine_logger = os.path.join(workdir, "combine_logger.out")
     dest_mass_dir.mkdir(parents=True, exist_ok=True)
@@ -296,10 +364,8 @@ def run_gof_job(job, mode, n_toys):
     files_to_copy = [
         os.path.join(workdir, gof_log),
         os.path.join(workdir, txt_file),
-        gof_out,
     ]
-    gof_candidates = list(Path(workdir).glob(gof_out_glob))
-    files_to_copy.extend([str(p) for p in gof_candidates])
+    files_to_copy.extend(valid_candidates)
 
     for src in files_to_copy:
         if os.path.exists(src):
@@ -315,6 +381,30 @@ def infer_expected_bins(input_root, cat_name, cat_id):
     if not input_root.exists():
         return None
 
+    # First attempt: ROOT RooWorkspace data_obs / RooRealVar bins
+    try:
+        import ROOT
+        ROOT.gROOT.SetBatch(True)
+        ROOT.RooMsgService.instance().setGlobalKillBelow(ROOT.RooFit.FATAL)
+        f_root = ROOT.TFile.Open(str(input_root), "READ")
+        if f_root and not f_root.IsZombie():
+            ws = f_root.Get("w")
+            if ws:
+                d_obs = ws.data("data_obs")
+                if d_obs:
+                    num_entries = d_obs.numEntries()
+                    f_root.Close()
+                    return float(num_entries)
+                var_mass = ws.var("mass")
+                if var_mass:
+                    bins = var_mass.getBins()
+                    f_root.Close()
+                    return float(bins)
+            f_root.Close()
+    except Exception:
+        pass
+
+    # Second attempt: uproot fallback for TH1
     try:
         with uproot.open(input_root) as f:
             keys = [k.split(";")[0] for k in f.keys(recursive=True)]
@@ -331,7 +421,7 @@ def infer_expected_bins(input_root, cat_name, cat_id):
             candidates.sort(key=len)
             hist = f[candidates[0]]
             _, edges = hist.to_numpy()
-            return len(edges) - 1
+            return float(len(edges) - 1)
     except Exception:
         return None
 
@@ -374,7 +464,7 @@ def main():
         "--eras",
         nargs="+",
         default=[],
-        choices=["2022", "2022EE", "2023", "2023BPix"],
+        choices=["2022", "2022EE", "2023", "2023BPix", "allYears"],
         help="One or more eras to process",
     )
     parser.add_argument("--era", dest="eras", action="append", help="Deprecated: use --eras instead")
@@ -390,8 +480,11 @@ def main():
         help="Expected GoF value for summary plots (leave empty to auto-derive)",
     )
     parser.add_argument(
+        "--mass-select",
+        "--mass_select",
         "--mass_selector",
         default="",
+        dest="mass_select",
         help=(
             "Optional mass selector: 'min:max' for range, or 'm1,m2,m3' for explicit points "
             "(single value 'm' is also accepted). Only selected masses are queued."
@@ -417,7 +510,7 @@ def main():
         args.jobs = os.cpu_count() or 1
 
     try:
-        mass_selector = parse_mass_selector(args.mass_selector)
+        mass_selector = parse_mass_selector(args.mass_select)
     except ValueError as e:
         print(f"ERROR: {e}")
         return 2
@@ -428,7 +521,7 @@ def main():
         regions = ["region1"]
 
     if args.eras:
-        eras = [e for e in args.eras if e in ["2022", "2022EE", "2023", "2023BPix"]]
+        eras = [e for e in args.eras if e in ["2022", "2022EE", "2023", "2023BPix", "allYears"]]
     else:
         eras = ["2023"]
 

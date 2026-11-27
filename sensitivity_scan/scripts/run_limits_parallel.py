@@ -139,7 +139,7 @@ def get_rmin_rmax(mass, era):
         # "allYears": {0: (0, 100), 1: (0,10), 9.0: (0, 15), 9.5: (0, 25), 10.0: (0, 50)}
         # "allYears": {0: (0, 100), 1.25: (0,10), 9.0: (0, 15), 9.5: (0, 50), 10.0: (0, 50)}
         # "allYears": {1.25: (0,300), 2.0 : (0, 10), 9.0: (0, 15), 9.5: (0, 50), 10.0: (0, 50)}
-        "allYears": {0 : (0, 50), 1.25: (0,500), 2.0 : (0, 100), 3.0 : (0, 1000), 3.2 : (0, 100), 4.0 : (0, 10), 7.5: (0, 100), 9.3 : (0, 2000)}
+        "allYears": {0 : (0, 50), 1.25: (0,500), 2.0 : (0, 100), 3.0 : (0, 1000), 3.2 : (0, 100), 4.0 : (0, 10), 7.5: (0, 100), 9.0: (0, 2000), 9.3 : (0, 2000)}
         # "allYears": {0: (0, 7000), 3.5: (0, 5000), 9.0: (0, 15), 9.5: (0, 50), 10.0: (0, 50)} #for 6p5 trigger test only
     }
     
@@ -151,26 +151,27 @@ def get_rmin_rmax(mass, era):
     
     return rmin, rmax
 
-def get_mass_range(region):
+SCRIPT_DIR = Path(__file__).resolve().parent
+UTIL_DIR = SCRIPT_DIR / "utilities"
+if str(UTIL_DIR) not in sys.path:
+    sys.path.insert(0, str(UTIL_DIR))
+
+try:
+    from region_definitions import get_mass_range as get_central_mass_range
+except ImportError:
+    get_central_mass_range = None
+
+
+def get_mass_range(region, config_path=None):
     """Get mass range limits for a given region."""
-    # ranges = {
-    #     "region0": {"min": 0.3, "min_limit": 0.5, "max": 2.4, "max_limit": 2.2},
-    #     "region1": {"min": 1.6, "min_limit": 1.8, "max": 4.6, "max_limit": 4.4},
-    #     "region2": {"min": 3.8, "min_limit": 4.0, "max": 11.0, "max_limit": 10.8}
-    # }
-    # ranges = {
-    #     "region0": {"min": 0.3, "min_limit": 0.5, "max": 2.4, "max_limit": 2.2},
-    #     "region1": {"min": 1.6, "min_limit": 1.8, "max": 6.0, "max_limit": 5.6},
-    #     "region2": {"min": 4.9, "min_limit": 5.4, "max": 10.5, "max_limit": 10},
-    # }
+    if get_central_mass_range is not None:
+        r = get_central_mass_range(region, config_path)
+        if r:
+            return r
     ranges = {
-        "region0": {"min": 0.3, "min_limit": 0.6, "max": 2.4, "max_limit": 2.2},
-        # "region1": {"min": 1.6, "min_limit": 1.8, "max": 5.3, "max_limit": 4.9},
-        # "region2": {"min": 4.5, "min_limit": 4.9, "max": 10.5, "max_limit": 10},
-        # "region1": {"min": 1.6, "min_limit": 1.8, "max": 7.0, "max_limit": 6.5},
-        "region1": {"min": 2.0, "min_limit": 2.2, "max": 7.0, "max_limit": 6.5},
-        # "region2": {"min": 6.0, "min_limit": 5.5, "max": 15.0, "max_limit": 14.5},
-        "region2": {"min": 6.0, "min_limit": 6.5, "max": 12.0, "max_limit": 11.0}, 
+        "region0": {"min": 0.3, "min_limit": 0.3, "max": 2.4, "max_limit": 2.25},
+        "region1": {"min": 2.0, "min_limit": 2.25, "max": 7.0, "max_limit": 6.45},
+        "region2": {"min": 6.0, "min_limit": 6.45, "max": 12.0, "max_limit": 10.5},
     }
     return ranges.get(region, {})
 
@@ -298,7 +299,7 @@ def mass_is_selected(mass, selector):
 
 def run_single_grid_point(args_dict):
     """
-    Run combine for a single grid point.
+    Run combine for a single grid point (AsymptoticLimits or HybridNew toy chunk).
     
     Args:
         args_dict: Dictionary containing all necessary parameters
@@ -314,67 +315,105 @@ def run_single_grid_point(args_dict):
     rmin = args_dict['rmin']
     rmax = args_dict['rmax']
     cl_value = args_dict.get('cl')
-    set_params = args_dict['set_params']
-    freeze_params = args_dict['freeze_params']
+    set_params = args_dict.get('set_params', "")
+    freeze_params = args_dict.get('freeze_params', "")
     mass = args_dict['mass']
     era = args_dict['era']
-    
-    # Construct full paths (no chdir to avoid parallel conflicts)
-    input_root_path = os.path.join(workdir, input_root)
-    output_file = os.path.join(workdir, f"higgsCombine_{label}{fit_tag_label}_point_{point}.AsymptoticLimits.mH120.root")
-    log_file = os.path.join(workdir, f"fitAsymptotic_{label}{fit_tag_label}_point_{point}.log")
+    hybrid_new = args_dict.get('hybrid_new', False)
 
-    # Check if already computed (caching)
-    if os.path.exists(output_file) and args_dict.get('caching', True):
-        return (True, point, label, mass, None)
+    if hybrid_new:
+        chunk_idx = args_dict.get('chunk_idx', 0)
+        n_chunks = args_dict.get('n_chunks', 1)
+        chunk_toys = args_dict.get('chunk_toys', 500)
+        seed = args_dict.get('seed', 123456)
+        iterations = args_dict.get('iterations', 1)
 
-    # Build combine command - use relative path since we'll run in workdir
-    cmd = [
-        "combine", "-M", "AsymptoticLimits", input_root,
-        "--rMin", str(rmin), "--rMax", str(rmax),
-        "--singlePoint", str(point),
-        # "--run", "expected",
-        "-n", f"_{label}{fit_tag_label}_point_{point}",
-        "--cminDefaultMinimizerStrategy", "0",
-        "--X-rtd", "MINIMIZER_freezeDisassociatedParams",
-        "--cminRunAllDiscreteCombinations",
-    ]
-    
-    # # Add parameter settings for year combination or multi-era handling
-    # if era == "allYears":
-    #     cmd.extend([
-    #         # "--setParameters", "pdf_index_2022EE=0,pdf_index_2023=0,pdf_index_2023BPix=0",
-    #         # "--freezeParameters", "pdf_index_2022EE,pdf_index_2023,pdf_index_2023BPix",
-    #         "--setParameters", "pdf_index_2022EE=0,pdf_index_2023=0,pdf_index_2023BPix=0,pdf_index_2022EE_envelope=0,pdf_index_2023_envelope=0,pdf_index_2023BPix_envelope=0",
-    #         "--freezeParameters", "pdf_index_2022EE,pdf_index_2023,pdf_index_2023BPix,pdf_index_2022EE_envelope,pdf_index_2023_envelope,pdf_index_2023BPix_envelope"
-    #     ])
-    
-    # # Forward user-provided parameter settings directly to combine.
-    # if set_params:
-    #     cmd.extend(["--setParameters", set_params])
+        chunk_tag = f"_{label}{fit_tag_label}_point_{point}_chunk_{chunk_idx}" if n_chunks > 1 else f"_{label}{fit_tag_label}_point_{point}"
+        output_file = os.path.join(workdir, f"higgsCombine{chunk_tag}.HybridNew.mH120.{seed}.root")
+        log_file = os.path.join(workdir, f"fitHybridNew{chunk_tag}.log")
+        point_merged = os.path.join(workdir, f"higgsCombine_{label}{fit_tag_label}_point_{point}.HybridNew.mH120.root")
 
-    # # Forward user-provided freeze list directly to combine.
-    # if freeze_params:
-    #     cmd.extend(["--freezeParameters", freeze_params])
+        # Check if already computed (caching)
+        if args_dict.get('caching', True):
+            if os.path.exists(point_merged) and os.path.getsize(point_merged) > 500:
+                return (True, point, label, mass, None)
+            if os.path.exists(output_file) and os.path.getsize(output_file) > 500:
+                return (True, point, label, mass, None)
 
-    # Forward user-provided confidence level directly to combine.
-    if cl_value is not None:
-        cmd.extend(["--cl", str(cl_value)])
-    
-    cmd.extend(["-v", "1"]) #3
-    
-    # Run combine
-    try:
-        with open(log_file, 'w') as f:
-            result = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, timeout=1200, cwd=workdir)
-        trim_file_to_head_tail(log_file)
-        success = result.returncode == 0
-        return (success, point, label, mass, log_file)
-    except subprocess.TimeoutExpired:
-        trim_file_to_head_tail(log_file)
-        return (False, point, label, mass, log_file)
-    except Exception as e:
-        return (False, point, label, mass, str(e))
+        cmd = [
+            "combine", "-M", "HybridNew", input_root,
+            "--LHCmode", "LHC-limits",
+            "--singlePoint", str(point),
+            "--saveToys",
+            "--saveHybridResult",
+            "-T", str(chunk_toys),
+            "-i", str(iterations),
+            "-s", str(seed),
+            "--clsAcc", "0",
+            "-n", chunk_tag,
+            "--rMin", str(rmin), "--rMax", str(rmax),
+            "--cminDefaultMinimizerStrategy", "0",
+            "--X-rtd", "MINIMIZER_freezeDisassociatedParams",
+            "--cminRunAllDiscreteCombinations",
+        ]
+
+        if cl_value is not None:
+            cmd.extend(["--cl", str(cl_value)])
+        if set_params:
+            cmd.extend(["--setParameters", set_params])
+        if freeze_params:
+            cmd.extend(["--freezeParameters", freeze_params])
+
+        cmd.extend(["-v", "1"])
+
+        try:
+            with open(log_file, 'w') as f:
+                result = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, timeout=1800, cwd=workdir)
+            trim_file_to_head_tail(log_file)
+            success = result.returncode == 0 and os.path.exists(output_file) and os.path.getsize(output_file) > 500
+            return (success, point, label, mass, log_file)
+        except subprocess.TimeoutExpired:
+            trim_file_to_head_tail(log_file)
+            return (False, point, label, mass, log_file)
+        except Exception as e:
+            return (False, point, label, mass, str(e))
+    else:
+        # Construct full paths (no chdir to avoid parallel conflicts)
+        output_file = os.path.join(workdir, f"higgsCombine_{label}{fit_tag_label}_point_{point}.AsymptoticLimits.mH120.root")
+        log_file = os.path.join(workdir, f"fitAsymptotic_{label}{fit_tag_label}_point_{point}.log")
+
+        # Check if already computed (caching)
+        if os.path.exists(output_file) and args_dict.get('caching', True):
+            return (True, point, label, mass, None)
+
+        # Build combine command - use relative path since we'll run in workdir
+        cmd = [
+            "combine", "-M", "AsymptoticLimits", input_root,
+            "--rMin", str(rmin), "--rMax", str(rmax),
+            "--singlePoint", str(point),
+            "-n", f"_{label}{fit_tag_label}_point_{point}",
+            "--cminDefaultMinimizerStrategy", "0",
+            "--X-rtd", "MINIMIZER_freezeDisassociatedParams",
+            # "--cminRunAllDiscreteCombinations",
+        ]
+
+        if cl_value is not None:
+            cmd.extend(["--cl", str(cl_value)])
+
+        cmd.extend(["-v", "1"])
+
+        # Run combine
+        try:
+            with open(log_file, 'w') as f:
+                result = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, timeout=1200, cwd=workdir)
+            trim_file_to_head_tail(log_file)
+            success = result.returncode == 0
+            return (success, point, label, mass, log_file)
+        except subprocess.TimeoutExpired:
+            trim_file_to_head_tail(log_file)
+            return (False, point, label, mass, log_file)
+        except Exception as e:
+            return (False, point, label, mass, str(e))
 
 
 def copy_direct_outputs(workdir, outfolder, label, fit_tag_label, mass):
@@ -384,8 +423,12 @@ def copy_direct_outputs(workdir, outfolder, label, fit_tag_label, mass):
     files_to_copy = [
         (os.path.join(workdir, f"fitAsymptotic_{label}{fit_tag_label}.log"),
          f"fitAsymptotic_{label}{fit_tag_label}.log"),
+        (os.path.join(workdir, f"fitHybridNew_{label}{fit_tag_label}.log"),
+         f"fitHybridNew_{label}{fit_tag_label}.log"),
         (os.path.join(workdir, f"higgsCombine_{label}{fit_tag_label}.AsymptoticLimits.mH120.root"),
          f"higgsCombine_{label}{fit_tag_label}.AsymptoticLimits.mH120.root"),
+        (os.path.join(workdir, f"higgsCombine_{label}{fit_tag_label}.HybridNew.mH120.root"),
+         f"higgsCombine_{label}{fit_tag_label}.HybridNew.mH120.root"),
     ]
 
     combine_logger = os.path.join(workdir, "combine_logger.out")
@@ -399,7 +442,7 @@ def copy_direct_outputs(workdir, outfolder, label, fit_tag_label, mass):
 
 def run_single_limit(args_dict):
     """
-    Run combine AsymptoticLimits directly (no grid).
+    Run combine AsymptoticLimits or direct HybridNew (no grid).
 
     Returns:
         Tuple of (success, label, mass, log_path)
@@ -411,143 +454,289 @@ def run_single_limit(args_dict):
     rmin = args_dict['rmin']
     rmax = args_dict['rmax']
     cl_value = args_dict.get('cl')
-    set_params = args_dict['set_params']
-    freeze_params = args_dict['freeze_params']
+    set_params = args_dict.get('set_params', "")
+    freeze_params = args_dict.get('freeze_params', "")
     mass = args_dict['mass']
     outfolder = args_dict['outfolder']
+    hybrid_new = args_dict.get('hybrid_new', False)
 
-    output_file = os.path.join(
-        workdir,
-        f"higgsCombine_{label}{fit_tag_label}.AsymptoticLimits.mH120.root",
-    )
-    log_file = os.path.join(workdir, f"fitAsymptotic_{label}{fit_tag_label}.log")
+    if hybrid_new:
+        output_file = os.path.join(
+            workdir,
+            f"higgsCombine_{label}{fit_tag_label}.HybridNew.mH120.root",
+        )
+        output_asymp = os.path.join(
+            workdir,
+            f"higgsCombine_{label}{fit_tag_label}.AsymptoticLimits.mH120.root",
+        )
+        log_file = os.path.join(workdir, f"fitHybridNew_{label}{fit_tag_label}.log")
 
-    # Check if already computed (caching)
-    if os.path.exists(output_file) and args_dict.get('caching', True):
-        copy_direct_outputs(workdir, outfolder, label, fit_tag_label, mass)
-        return (True, label, mass, None)
-
-    eras = ["2022", "2022EE", "2023", "2023BPix"]
-
-
-    # #### FOR SLIDING WINDOW
-
-    # # 1. Parameter ranges [0, 10] separated by colons
-    # param_ranges = ":".join(
-    #     [f"t{i}_{era}_envelope=0,10" for i in range(15) for era in eras]
-    #     + [f"a{i}_{era}_envelope=0,10" for i in range(15) for era in eras]
-    # )
-
-    # # 2. Initial values (low orders = 0.001, higher orders = 0)
-    # set_params = ",".join(
-    #     [f"t{i}_{era}_envelope=0.001" for i in range(2) for era in eras]
-    #     + [f"t{i}_{era}_envelope=0" for i in range(2, 15) for era in eras]
-    #     + [f"a{i}_{era}_envelope=0.001" for i in range(3) for era in eras]
-    #     + [f"a{i}_{era}_envelope=0" for i in range(3, 15) for era in eras]
-    #     # + [f"CMS_EXO25020_bkgEnvelopeIdx_{era}=1" for era in eras]
-    # )
-
-    # # 3. Freeze higher orders
-    # freeze_params = ",".join(
-    #     [f"t{i}_{era}_envelope" for i in range(2, 15) for era in eras]
-    #     + [f"a{i}_{era}_envelope" for i in range(3, 15) for era in eras]
-    #     # + [f"CMS_EXO25020_bkgEnvelopeIdx_{era}" for era in eras]
-    # )
-
-    # cmd = [
-    #     "combine", "-M", "AsymptoticLimits", input_root,
-    #     "--rMin", str(rmin), "--rMax", str(rmax),
-    #     "-n", f"_{label}{fit_tag_label}",
-    #     "--cminDefaultMinimizerStrategy", "0",
-    #     "--setParameters", set_params,
-    #     "--setParameterRanges", param_ranges,
-    #     "--freezeParameters", freeze_params,
-    # ]
-
-    ### FOR SMALLER RANGE TESTS (for standard: just remove all setParameters/freezeParameters)
-
-    # 1. Parameter ranges [0, 10] separated by colons
-    param_ranges = ":".join(
-        [f"t{i}_{era}_envelope=0,10" for i in range(15) for era in eras]
-        + [f"a{i}_{era}_envelope=0,10" for i in range(15) for era in eras]
-    )
-
-    # 2. Initial values (low orders = 0.001, higher orders = 0)
-    set_params = ",".join(
-        # [f"t{i}_{era}_envelope=0.001" for i in range(5) for era in eras]
-        [f"t{i}_{era}_envelope=0" for i in range(4, 15) for era in eras]
-        # + [f"a{i}_{era}_envelope=0.001" for i in range(7) for era in eras]
-        + [f"a{i}_{era}_envelope=0" for i in range(6, 15) for era in eras]
-        + [f"CMS_EXO25020_bkgEnvelopeIdx_{era}=1" for era in eras]
-    )
-
-    # 3. Freeze higher orders
-    freeze_params = ",".join(
-        [f"t{i}_{era}_envelope" for i in range(4, 15) for era in eras]
-        + [f"a{i}_{era}_envelope" for i in range(6, 15) for era in eras]
-        + [f"CMS_EXO25020_bkgEnvelopeIdx_{era}" for era in eras]
-    )
-
-    cmd = [
-        "combine", "-M", "AsymptoticLimits", input_root,
-        "--rMin", str(rmin), "--rMax", str(rmax),
-        "-n", f"_{label}{fit_tag_label}",
-        "--cminDefaultMinimizerStrategy", "0",
-        # "--setParameters", set_params,
-        # "--setParameterRanges", param_ranges,
-        # "--freezeParameters", freeze_params,
-
-        # "--X-rtd", "MINIMIZER_freezeDisassociatedParams",
-        # "--cminRunAllDiscreteCombinations",
-    ]
-
-    # if set_params:
-    #     cmd.extend(["--setParameters", set_params])
-
-    # if freeze_params:
-    #     cmd.extend(["--freezeParameters", freeze_params])
-
-    if cl_value is not None:
-        cmd.extend(["--cl", str(cl_value)])
-
-    cmd.extend(["-v", "3"])
-
-    try:
-        with open(log_file, 'w') as f:
-            result = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, timeout=1200, cwd=workdir)
-        trim_file_to_head_tail(log_file)
-        success = result.returncode == 0
-        if success:
+        if os.path.exists(output_file) and args_dict.get('caching', True):
+            if not os.path.exists(output_asymp):
+                subprocess.run(["cp", output_file, output_asymp])
             copy_direct_outputs(workdir, outfolder, label, fit_tag_label, mass)
-        return (success, label, mass, log_file)
-    except subprocess.TimeoutExpired:
-        trim_file_to_head_tail(log_file)
-        return (False, label, mass, log_file)
-    except Exception as e:
-        return (False, label, mass, str(e))
+            return (True, label, mass, None)
 
-# ============================================================================
-# Harvesting (requires all grid points)
-# ============================================================================
+        num_toys = args_dict.get('num_toys', 5000)
+        iterations = args_dict.get('iterations', 1)
+        seed = args_dict.get('seed', 123456)
 
-def harvest_limits(workdir, label, fit_tag_label, points, input_root, rmin, rmax, outfolder, mass, cl=None):
+        cmd = [
+            "combine", "-M", "HybridNew", input_root,
+            "--LHCmode", "LHC-limits",
+            "--rMin", str(rmin), "--rMax", str(rmax),
+            "-n", f"_{label}{fit_tag_label}",
+            "-T", str(num_toys),
+            "-i", str(iterations),
+            "-s", str(seed),
+            "--cminDefaultMinimizerStrategy", "0",
+            "--X-rtd", "MINIMIZER_freezeDisassociatedParams",
+            "-v", "1",
+        ]
+        if cl_value is not None:
+            cmd.extend(["--cl", str(cl_value)])
+        if set_params:
+            cmd.extend(["--setParameters", set_params])
+        if freeze_params:
+            cmd.extend(["--freezeParameters", freeze_params])
+
+        try:
+            with open(log_file, 'w') as f:
+                result = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, timeout=2400, cwd=workdir)
+            trim_file_to_head_tail(log_file)
+            success = result.returncode == 0
+            if success and os.path.exists(output_file):
+                subprocess.run(["cp", output_file, output_asymp])
+                copy_direct_outputs(workdir, outfolder, label, fit_tag_label, mass)
+            return (success, label, mass, log_file)
+        except subprocess.TimeoutExpired:
+            trim_file_to_head_tail(log_file)
+            return (False, label, mass, log_file)
+        except Exception as e:
+            return (False, label, mass, str(e))
+    else:
+        output_file = os.path.join(
+            workdir,
+            f"higgsCombine_{label}{fit_tag_label}.AsymptoticLimits.mH120.root",
+        )
+        log_file = os.path.join(workdir, f"fitAsymptotic_{label}{fit_tag_label}.log")
+
+        # Check if already computed (caching)
+        if os.path.exists(output_file) and args_dict.get('caching', True):
+            copy_direct_outputs(workdir, outfolder, label, fit_tag_label, mass)
+            return (True, label, mass, None)
+
+        cmd = [
+            "combine", "-M", "AsymptoticLimits", input_root,
+            "--rMin", str(rmin), "--rMax", str(rmax),
+            "-n", f"_{label}{fit_tag_label}",
+            "--cminDefaultMinimizerStrategy", "0",
+            # "--cminDefaultMinimizerTolerance", "0.001",
+            # "--cminDefaultMinimizerPrecision", "1e-12",
+            # "--rRelAcc", "0.001",
+            # "--rAbsAcc", "0.00001",
+            # "--setParameters", "r=0",
+            "--X-rtd", "MINIMIZER_freezeDisassociatedParams",
+            # "--freezeParameters", ",".join([f"CMS_EXO25020_bkgScale_{resonance}_{era}" for era in ["2022", "2022EE", "2023", "2023BPix"] for resonance in ["phi", "omega", "jpsi", "psi2s", "upsilon1s", "upsilon2s"]]),
+        ]
+
+        if mass > 0.3 and mass < 0.7:
+            if freeze_params:
+                freeze_params += ",".join([f"CMS_EXO25020_signalModelSigmaNuisance_{era}" for era in ["2022", "2022EE", "2023", "2023BPix"]])
+            else:
+                freeze_params = ",".join([f"CMS_EXO25020_signalModelSigmaNuisance_{era}" for era in ["2022", "2022EE", "2023", "2023BPix"]])
+
+        if set_params:
+            cmd.extend(["--setParameters", set_params])
+        if freeze_params:
+            print("DEBUG: Freezing parameters: ", freeze_params)
+            cmd.extend(["--freezeParameters", freeze_params])
+
+        if cl_value is not None:
+            cmd.extend(["--cl", str(cl_value)])
+
+        cmd.extend(["-v", "3"])
+
+        try:
+            with open(log_file, 'w') as f:
+                result = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, timeout=1200, cwd=workdir)
+            trim_file_to_head_tail(log_file)
+            success = result.returncode == 0
+            if success:
+                copy_direct_outputs(workdir, outfolder, label, fit_tag_label, mass)
+            return (success, label, mass, log_file)
+        except subprocess.TimeoutExpired:
+            trim_file_to_head_tail(log_file)
+            return (False, label, mass, log_file)
+        except Exception as e:
+            return (False, label, mass, str(e))
+
+
+def harvest_limits(workdir, label, fit_tag_label, points, input_root, rmin, rmax, outfolder, mass, cl=None,
+                   hybrid_new=False, n_chunks=1, seed_base=123456, caching=True):
     """
     Harvest grid results: merge grid files, compute final limit, copy outputs.
-    
-    Args:
-        workdir: Working directory where grid files are located
-        label: Target label (e.g., etaHigh_2023)
-        fit_tag_label: Fit tag with underscore prefix
-        points: List of r points that were computed
-        input_root: Input ROOT file path (basename only)
-        rmin: Minimum r value
-        rmax: Maximum r value
-        outfolder: Output folder for results
-        mass: Mass value
-    
-    Returns:
-        True if successful, False otherwise
+    Supports both AsymptoticLimits and HybridNew methods.
     """
+    if hybrid_new:
+        final_hybrid_root = f"higgsCombine_{label}{fit_tag_label}.HybridNew.mH120.root"
+        final_asymp_root = f"higgsCombine_{label}{fit_tag_label}.AsymptoticLimits.mH120.root"
+        final_log = f"fitHybridNew_{label}{fit_tag_label}.log"
+        final_log_path = os.path.join(workdir, final_log)
+
+        # Check caching of final result
+        if caching and os.path.exists(os.path.join(workdir, final_hybrid_root)) and os.path.getsize(os.path.join(workdir, final_hybrid_root)) > 500:
+            if not os.path.exists(os.path.join(workdir, final_asymp_root)):
+                subprocess.run(["cp", os.path.join(workdir, final_hybrid_root), os.path.join(workdir, final_asymp_root)])
+            # Copy to destination
+            dest_dir = Path(outfolder) / label / f"M{mass}"
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            for f_name in [final_log, final_hybrid_root, final_asymp_root]:
+                f_path = os.path.join(workdir, f_name)
+                if os.path.exists(f_path):
+                    subprocess.run(["cp", f_path, str(dest_dir / f_name)])
+            return True
+
+        # Step A: For each point, merge chunks if n_chunks > 1
+        point_merged_files = [os.path.join(workdir, f"higgsCombine_{label}{fit_tag_label}_point_{p}.HybridNew.mH120.root") for p in points]
+
+        def process_point_merge(p):
+            point_merged = os.path.join(workdir, f"higgsCombine_{label}{fit_tag_label}_point_{p}.HybridNew.mH120.root")
+            if n_chunks > 1:
+                chunk_files = []
+                for c in range(n_chunks):
+                    c_seed = (seed_base + c * 7919 + int(round(mass * 100)) * 31 + int(round(abs(p) * 100))) % 2000000000 + 1
+                    c_name = f"higgsCombine_{label}{fit_tag_label}_point_{p}_chunk_{c}.HybridNew.mH120.{c_seed}.root"
+                    chunk_files.append(os.path.join(workdir, c_name))
+
+                missing = [f for f in chunk_files if not os.path.exists(f) or os.path.getsize(f) <= 500]
+                if missing:
+                    return (False, f"Missing {len(missing)} grid chunk files for {label} M{mass} point {p}")
+
+                if not (caching and os.path.exists(point_merged) and os.path.getsize(point_merged) > 500):
+                    hadd_cmd = ["hadd", "-f", os.path.basename(point_merged)] + [os.path.basename(f) for f in chunk_files]
+                    try:
+                        subprocess.run(hadd_cmd, check=True, capture_output=True, cwd=workdir)
+                    except subprocess.CalledProcessError as e:
+                        return (False, f"hadd failed for {label} M{mass} point {p}: {e}")
+                return (True, None)
+            else:
+                c_seed = (seed_base + int(round(mass * 100)) * 31 + int(round(abs(p) * 100))) % 2000000000 + 1
+                c_name = os.path.join(workdir, f"higgsCombine_{label}{fit_tag_label}_point_{p}.HybridNew.mH120.{c_seed}.root")
+                if not os.path.exists(c_name) or os.path.getsize(c_name) <= 500:
+                    return (False, f"Missing grid file {c_name} for {label} M{mass} point {p}")
+                if not (caching and os.path.exists(point_merged) and os.path.getsize(point_merged) > 500):
+                    subprocess.run(["cp", c_name, point_merged])
+                return (True, None)
+
+        with ThreadPoolExecutor(max_workers=min(16, len(points))) as merge_pool:
+            merge_results = list(merge_pool.map(process_point_merge, points))
+
+        for success, err_msg in merge_results:
+            if not success:
+                print(f"ERROR: {err_msg}")
+                return False
+
+        # Step B: Merge all points into the grid file
+        grid_output = f"limits_from_grid_{label}.root"
+        grid_files_rel = [os.path.basename(f) for f in point_merged_files]
+        hadd_cmd = ["hadd", "-f", grid_output] + grid_files_rel
+        try:
+            subprocess.run(hadd_cmd, check=True, capture_output=True, cwd=workdir)
+        except subprocess.CalledProcessError as e:
+            print(f"ERROR: hadd failed for grid {label} M{mass}: {e}")
+            return False
+
+        # Step C: Extract final limit from grid
+        # 1. Observed limit
+        obs_tag = f"_{label}{fit_tag_label}_obs"
+        obs_file = f"higgsCombine{obs_tag}.HybridNew.mH120.root"
+        obs_cmd = [
+            "combine", "-M", "HybridNew", input_root,
+            "--LHCmode", "LHC-limits",
+            "--grid", grid_output,
+            "--rMin", str(rmin), "--rMax", str(rmax),
+            "-n", obs_tag,
+            "-v", "1"
+        ]
+        if cl is not None:
+            obs_cmd.extend(["--cl", str(cl)])
+
+        try:
+            with open(final_log_path, 'w') as f:
+                f.write(">>> Observed limit from grid:\n")
+                f.flush()
+                subprocess.run(obs_cmd, stdout=f, stderr=subprocess.STDOUT, check=True, timeout=600, cwd=workdir)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
+            trim_file_to_head_tail(final_log_path)
+            print(f"ERROR: Observed limit extraction failed for {label} M{mass}: {e}")
+            return False
+
+        # 2. Expected quantiles
+        quantiles = [0.5, 0.16, 0.84, 0.025, 0.975]
+        exp_files = []
+        for q in quantiles:
+            exp_tag = f"_{label}{fit_tag_label}_exp_{q}"
+            exp_file = f"higgsCombine{exp_tag}.HybridNew.mH120.quant{q:.3f}.root"
+            exp_files.append(exp_file)
+            exp_cmd = [
+                "combine", "-M", "HybridNew", input_root,
+                "--LHCmode", "LHC-limits",
+                "--grid", grid_output,
+                "--expectedFromGrid", str(q),
+                "--rMin", str(rmin), "--rMax", str(rmax),
+                "-n", exp_tag,
+                "-v", "1"
+            ]
+            if cl is not None:
+                exp_cmd.extend(["--cl", str(cl)])
+            try:
+                with open(final_log_path, 'a') as f:
+                    f.write(f"\n>>> Expected limit (q={q}) from grid:\n")
+                    f.flush()
+                    subprocess.run(exp_cmd, stdout=f, stderr=subprocess.STDOUT, check=True, timeout=600, cwd=workdir)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
+                trim_file_to_head_tail(final_log_path)
+                print(f"ERROR: Expected limit (q={q}) extraction failed for {label} M{mass}: {e}")
+                return False
+
+        trim_file_to_head_tail(final_log_path)
+
+        # Step D: Merge observed and expected quantiles into the final ROOT files
+        hadd_final_cmd = ["hadd", "-f", final_hybrid_root, obs_file] + exp_files
+        try:
+            subprocess.run(hadd_final_cmd, check=True, capture_output=True, cwd=workdir)
+            subprocess.run(["cp", os.path.join(workdir, final_hybrid_root), os.path.join(workdir, final_asymp_root)])
+        except subprocess.CalledProcessError as e:
+            print(f"ERROR: hadd failed merging final quantiles for {label} M{mass}: {e}")
+            return False
+
+        # Print last 15 lines of log
+        print(f"\n=== Final HybridNew limit results for {label} M{mass} ===")
+        with open(final_log_path, 'r') as f:
+            lines = f.readlines()
+            for line in lines[-15:]:
+                print(line.rstrip())
+
+        # Copy outputs to destination
+        dest_dir = Path(outfolder) / label / f"M{mass}"
+        dest_dir.mkdir(parents=True, exist_ok=True)
+
+        files_to_copy = [
+            (os.path.join(workdir, final_log), os.path.basename(final_log)),
+            (os.path.join(workdir, final_hybrid_root), final_hybrid_root),
+            (os.path.join(workdir, final_asymp_root), final_asymp_root),
+        ]
+        combine_logger = os.path.join(workdir, "combine_logger.out")
+        if os.path.exists(combine_logger):
+            files_to_copy.append((combine_logger, f"combine_logger_{label}{fit_tag_label}.out"))
+
+        for src_file, dest_name in files_to_copy:
+            if os.path.exists(src_file):
+                subprocess.run(["cp", src_file, str(dest_dir / dest_name)])
+
+        return True
+
     # Construct full paths (no chdir to avoid parallel conflicts)
     input_root_path = os.path.join(workdir, input_root)
     
@@ -637,7 +826,7 @@ def process_mass_directory(args):
     mass_dir, config = args
     
     mass = float(os.path.basename(mass_dir))
-    mass_range = get_mass_range(config['region'])
+    mass_range = get_mass_range(config['region'], config.get('regions_config'))
     
     # Check if mass is in range
     if mass < mass_range['min_limit'] or mass > mass_range['max_limit']:
@@ -785,11 +974,65 @@ def process_mass_directory(args):
                 'mass': mass,
                 'outfolder': config['outfolder'],
                 'caching': config['caching'],
-                'era': config['era']
+                'era': config['era'],
+                'hybrid_new': config.get('hybrid_new', False),
+                'num_toys': config.get('num_toys', 5000),
+                'iterations': config.get('iterations', 1),
+                'seed': config.get('seed', 123456),
             }
             result['direct_jobs'].append(job)
+        elif config.get('hybrid_new', False):
+            # HybridNew grid jobs: split toys into chunks for maximum parallelization across cores
+            toys_per_job = min(config.get('toys_per_job', 500), config.get('num_toys', 5000))
+            n_chunks = max(1, (config.get('num_toys', 5000) + toys_per_job - 1) // toys_per_job)
+            seed_base = config.get('seed', 123456)
+
+            for point in points:
+                for chunk_idx in range(n_chunks):
+                    chunk_toys = min(toys_per_job, config.get('num_toys', 5000) - chunk_idx * toys_per_job)
+                    chunk_seed = (seed_base + chunk_idx * 7919 + int(round(mass * 100)) * 31 + int(round(abs(point) * 100))) % 2000000000 + 1
+                    job = {
+                        'workdir': workdir,
+                        'input_root': input_root,
+                        'point': point,
+                        'label': label,
+                        'fit_tag_label': config['fit_tag_label'],
+                        'rmin': rmin,
+                        'rmax': rmax,
+                        'cl': config.get('cl'),
+                        'set_params': set_params,
+                        'freeze_params': freeze_params,
+                        'mass': mass,
+                        'caching': config['caching'],
+                        'era': config['era'],
+                        'hybrid_new': True,
+                        'chunk_idx': chunk_idx,
+                        'n_chunks': n_chunks,
+                        'chunk_toys': chunk_toys,
+                        'iterations': config.get('iterations', 1),
+                        'seed': chunk_seed,
+                    }
+                    result['grid_jobs'].append(job)
+
+            harvest_params = {
+                'workdir': workdir,
+                'label': label,
+                'fit_tag_label': config['fit_tag_label'],
+                'points': points,
+                'input_root': input_root,
+                'rmin': rmin,
+                'rmax': rmax,
+                'outfolder': config['outfolder'],
+                'mass': mass,
+                'cl': config.get('cl'),
+                'hybrid_new': True,
+                'n_chunks': n_chunks,
+                'seed_base': seed_base,
+                'caching': config['caching'],
+            }
+            result['harvest_params'].append(harvest_params)
         else:
-            # Create grid jobs for all points
+            # Create grid jobs for all points (standard AsymptoticLimits)
             for point in points:
                 job = {
                     'workdir': workdir,
@@ -804,7 +1047,8 @@ def process_mass_directory(args):
                     'freeze_params': freeze_params,
                     'mass': mass,
                     'caching': config['caching'],
-                    'era': config['era']
+                    'era': config['era'],
+                    'hybrid_new': False,
                 }
                 result['grid_jobs'].append(job)
 
@@ -819,7 +1063,9 @@ def process_mass_directory(args):
                 'rmax': rmax,
                 'outfolder': config['outfolder'],
                 'mass': mass,
-                'cl': config.get('cl')
+                'cl': config.get('cl'),
+                'hybrid_new': False,
+                'caching': config['caching'],
             }
             result['harvest_params'].append(harvest_params)
     
@@ -875,6 +1121,43 @@ def main():
         help='Run AsymptoticLimits directly (no grid scan, no getLimitFromGrid).',
     )
     parser.add_argument('--no_caching', action='store_false', dest='caching', help='Disable caching')
+    parser.add_argument(
+        '--HybridNew',
+        action='store_true',
+        dest='hybrid_new',
+        help='Run limits with HybridNew toys instead of AsymptoticLimits.'
+    )
+    parser.add_argument(
+        '--numToys',
+        '--num-toys',
+        '-T',
+        type=int,
+        default=5000,
+        dest='num_toys',
+        help='Number of toys per grid point for HybridNew (default: 5000).'
+    )
+    parser.add_argument(
+        '--toysPerJob',
+        '--toys-per-job',
+        type=int,
+        default=500,
+        dest='toys_per_job',
+        help='Number of toys per parallel job for HybridNew (default: 500).'
+    )
+    parser.add_argument(
+        '-i',
+        '--iterations',
+        type=int,
+        default=1,
+        help='Number of iterations for HybridNew toy extraction (default: 1).'
+    )
+    parser.add_argument(
+        '-s',
+        '--seed',
+        type=int,
+        default=123456,
+        help='Base random seed for HybridNew toy generation (default: 123456).'
+    )
     parser.add_argument('--eras', nargs='+', default=[],
                         choices=['2022', '2022EE', '2023', '2023BPix', 'allYears'],
                         help='One or more eras to process')
@@ -884,12 +1167,19 @@ def main():
     parser.add_argument('--prep_jobs', type=int, default=0,
                         help='step-1 preprocessing workers (text2workspace/combineCards). 0 = auto')
     parser.add_argument(
-        '--mass_select',
+        '--mass_select', '--mass_selector', '--masses', '--mass', '--points',
+        dest='mass_select',
         default='',
         help=(
             "Optional mass selector: 'min:max' for range, or 'm1,m2,m3' for explicit points "
             "(single value 'm' is also accepted). Only selected masses are queued."
         ),
+    )
+    parser.add_argument(
+        '--regions_config',
+        type=str,
+        default=None,
+        help="Path to custom region definitions JSON (default: scripts/utilities/region_definitions.json)",
     )
     
     args = parser.parse_args()
@@ -926,6 +1216,12 @@ def main():
     print("="*80)
     print("GLOBAL CONFIGURATION")
     print("="*80)
+    print(f"  Method: {'HybridNew (toys)' if args.hybrid_new else 'AsymptoticLimits'}")
+    if args.hybrid_new:
+        print(f"  Toys per point: {args.num_toys}")
+        print(f"  Toys per job: {args.toys_per_job}")
+        print(f"  Iterations: {args.iterations}")
+        print(f"  Base seed: {args.seed}")
     print(f"  Use data: {args.data}")
     print(f"  Use reweighting: {not args.no_reweight}")
     print(f"  Tag: {args.tag if args.tag else '(none)'}")
@@ -992,8 +1288,8 @@ def main():
                 'fit_tag_label': fit_tag_label,
                 'caching': args.caching,
                 'cl': args.cl,
-                # 'set_parameters': args.setParameters.strip(),
-                # 'freeze_parameters': args.freezeParameters.strip(),
+                'set_parameters': args.setParameters.strip(),
+                'freeze_parameters': args.freezeParameters.strip(),
                 'run_combination': args.combination,
                 'run_year_combination': run_year_combination,
                 'no_grid': args.noGrid,
@@ -1001,6 +1297,12 @@ def main():
                 'use_reweight': not args.no_reweight,
                 'plot_only': args.plot_only,
                 'mass_selector': mass_selector,
+                'hybrid_new': args.hybrid_new,
+                'num_toys': args.num_toys,
+                'toys_per_job': args.toys_per_job,
+                'iterations': args.iterations,
+                'seed': args.seed,
+                'regions_config': args.regions_config,
             }
             configs.append(config)
             
@@ -1041,7 +1343,12 @@ def main():
     # STEP 1: Process all directories and collect grid jobs for ALL configs
     # ========================================================================
     print("\n" + "="*80)
-    if args.noGrid:
+    if args.hybrid_new:
+        if args.noGrid:
+            print("STEP 1: Collecting direct HybridNew jobs for all (era, region) combinations")
+        else:
+            print("STEP 1: Collecting HybridNew grid point chunk jobs for all (era, region) combinations")
+    elif args.noGrid:
         print("STEP 1: Collecting direct AsymptoticLimits jobs for all (era, region) combinations")
     else:
         print("STEP 1: Collecting grid point jobs for all (era, region) combinations")
@@ -1100,7 +1407,9 @@ def main():
         
         jobs_added = len(all_grid_jobs) - config_jobs_before
         direct_added = len(all_direct_jobs) - config_direct_before
-        if args.noGrid:
+        if args.hybrid_new:
+            print(f"  Added {jobs_added} HybridNew toy chunk jobs from this config")
+        elif args.noGrid:
             print(f"  Added {direct_added} direct jobs from this config")
         else:
             print(f"  Added {jobs_added} grid jobs from this config")
@@ -1110,9 +1419,9 @@ def main():
     
     print(f"\n" + "="*80)
     if args.noGrid:
-        print(f"Total direct AsymptoticLimits jobs to compute across all configs: {len(all_direct_jobs)}")
+        print(f"Total direct {'HybridNew' if args.hybrid_new else 'AsymptoticLimits'} jobs to compute across all configs: {len(all_direct_jobs)}")
     else:
-        print(f"Total grid points to compute across all configs: {len(all_grid_jobs)}")
+        print(f"Total {'HybridNew toy chunk' if args.hybrid_new else 'grid point'} jobs to compute across all configs: {len(all_grid_jobs)}")
         print(f"Total harvest targets: {len(all_harvest_params)}")
     print("="*80)
     
@@ -1130,9 +1439,9 @@ def main():
     # ========================================================================
     print("\n" + "="*80)
     if args.noGrid:
-        print(f"STEP 2: Running {len(all_direct_jobs)} direct AsymptoticLimits jobs on {args.jobs} cores")
+        print(f"STEP 2: Running {len(all_direct_jobs)} direct {'HybridNew' if args.hybrid_new else 'AsymptoticLimits'} jobs on {args.jobs} cores")
     else:
-        print(f"STEP 2: Running {len(all_grid_jobs)} grid points on {args.jobs} cores")
+        print(f"STEP 2: Running {len(all_grid_jobs)} {'HybridNew toy chunks' if args.hybrid_new else 'grid points'} on {args.jobs} cores")
     print("="*80 + "\n")
     step2_start = time.perf_counter()
     
@@ -1153,17 +1462,17 @@ def main():
                         if log_path is None:
                             cached += 1
                             if cached % 100 == 0:
-                                print(f"Progress: {completed} computed, {cached} cached, {failed} failed (of {total_jobs})")
+                                print(f"Progress: {completed} computed, {cached} cached, {failed} failed (of {total_jobs})", flush=True)
                         else:
                             completed += 1
                             if completed % 10 == 0:
-                                print(f"Progress: {completed} computed, {cached} cached, {failed} failed (of {total_jobs})")
+                                print(f"Progress: {completed} computed, {cached} cached, {failed} failed (of {total_jobs})", flush=True)
                     else:
                         failed += 1
-                        print(f"FAILED: {label} M{mass}")
+                        print(f"FAILED: {label} M{mass}", flush=True)
                 except Exception as e:
                     failed += 1
-                    print(f"EXCEPTION: {job['label']} M{job['mass']}: {e}")
+                    print(f"EXCEPTION: {job['label']} M{job['mass']}: {e}", flush=True)
         else:
             futures = {executor.submit(run_single_grid_point, job): job for job in all_grid_jobs}
             total_jobs = len(all_grid_jobs)
@@ -1176,17 +1485,17 @@ def main():
                         if log_path is None:
                             cached += 1
                             if cached % 100 == 0:
-                                print(f"Progress: {completed} computed, {cached} cached, {failed} failed (of {total_jobs})")
+                                print(f"Progress: {completed} computed, {cached} cached, {failed} failed (of {total_jobs})", flush=True)
                         else:
                             completed += 1
                             if completed % 10 == 0:
-                                print(f"Progress: {completed} computed, {cached} cached, {failed} failed (of {total_jobs})")
+                                print(f"Progress: {completed} computed, {cached} cached, {failed} failed (of {total_jobs})", flush=True)
                     else:
                         failed += 1
-                        print(f"FAILED: {label} M{mass} point {point}")
+                        print(f"FAILED: {label} M{mass} point {point}", flush=True)
                 except Exception as e:
                     failed += 1
-                    print(f"EXCEPTION: {job['label']} M{job['mass']} point {job['point']}: {e}")
+                    print(f"EXCEPTION: {job['label']} M{job['mass']} point {job['point']}: {e}", flush=True)
     
     if args.noGrid:
         print(f"\nDirect computation complete: {completed} computed, {cached} cached, {failed} failed")

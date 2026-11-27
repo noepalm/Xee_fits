@@ -41,6 +41,14 @@ def extract_toy(input_file, output_file, toy_index):
     toy.SetName(target_toy_name)
     toy_clone = toy.Clone(target_toy_name)
 
+    # Also check and clone the global observables snapshot if present (crucial for --toysFrequentist)
+    source_snap_name = f"toy_{toy_index}_snapshot"
+    target_snap_name = "toy_1_snapshot"
+    snap_key = d_in.GetKey(source_snap_name)
+    snap_obj = None
+    if snap_key:
+        snap_obj = snap_key.ReadObj()
+
     # Open target output file
     f_out = ROOT.TFile.Open(output_file, "RECREATE")
     if not f_out or f_out.IsZombie():
@@ -54,6 +62,8 @@ def extract_toy(input_file, output_file, toy_index):
 
     # Write the renamed cloned dataset as 'toy_1'
     toy_clone.Write(target_toy_name, ROOT.TObject.kOverwrite)
+    if snap_obj:
+        snap_obj.Write(target_snap_name, ROOT.TObject.kOverwrite)
 
     # Clean up and close
     f_out.Close()

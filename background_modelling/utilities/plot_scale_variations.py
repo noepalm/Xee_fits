@@ -761,12 +761,12 @@ def plot_scale_variation(
             Line2D([0], [0], color=color, marker="o", markersize=6, linestyle="None", label=res_label)
         )
 
-    ax.set_xlabel(r"$M(Z_D)$ [GeV]")
+    ax.set_xlabel(r"$m_X$ [GeV]")
     ax.set_ylabel(ylabel)
     ax.set_xlim(xlim)
     ax.legend(handles=handles, loc="best", fontsize=14)
     ax.grid(True)
-    hep.cms.label(loc=0, data=True, label="Preliminary", com=13.6, ax=ax)
+    hep.cms.label(loc=0, data=False, label="Preliminary", com=13.6, ax=ax)
 
     for ext in ["png", "pdf"]:
         fig.savefig(output_path.with_suffix(f".{ext}"))
@@ -849,12 +849,12 @@ def plot_all_eras_comparison(
         Line2D([0], [0], color="black", marker="o", markersize=6, linestyle="None", label=res_label)
     )
 
-    ax.set_xlabel(r"$M(Z_D)$ [GeV]")
+    ax.set_xlabel(r"$m_X$ [GeV]")
     ax.set_ylabel(ylabel)
     ax.set_xlim(xlim)
     ax.legend(handles=handles, loc="best", fontsize=14)
     ax.grid(True)
-    hep.cms.label(loc=0, data=True, label="Preliminary", com=13.6, ax=ax)
+    hep.cms.label(loc=0, data=False, label="Preliminary", com=13.6, ax=ax)
 
     for ext in ["png", "pdf"]:
         fig.savefig(output_path.with_suffix(f".{ext}"))
@@ -890,12 +890,12 @@ def plot_scale_only_comparison(
             label=era,
         )
 
-    ax.set_xlabel(r"$M(Z_D)$ [GeV]")
+    ax.set_xlabel(r"$m_X$ [GeV]")
     ax.set_ylabel(ylabel)
     ax.set_xlim(xlim)
     ax.legend(loc="best", fontsize=16)
     ax.grid(True)
-    hep.cms.label(loc=0, data=True, label="Preliminary", com=13.6, ax=ax)
+    hep.cms.label(loc=0, data=False, label="Preliminary", com=13.6, ax=ax)
 
     for ext in ["png", "pdf"]:
         fig.savefig(output_path.with_suffix(f".{ext}"))
@@ -1052,7 +1052,7 @@ def main():
         plot_scale_only_comparison(
             masses=masses,
             era_scales=all_eras_scale,
-            ylabel=r"$\Delta M / M$ [%]",
+            ylabel=r"$\Delta m_X / m_X$ [%]",
             output_path=parent_outfolder / "electron_scale_variation_all_eras_percent_scale_only",
             xlim=(args.min_mass, args.max_mass),
         )

@@ -135,7 +135,7 @@ def make_log_header(
 
 def format_log_section(
     cmd,
-    output: str,
+    output,
     ret,
     start_dt: datetime.datetime,
     end_dt: datetime.datetime,
@@ -144,12 +144,24 @@ def format_log_section(
 ) -> str:
     """Format a log section with header and output, trimming only the output tail if too long."""
     header = make_log_header(cmd, ret, start_dt, end_dt, elapsed)
-    header_bytes = header.encode("utf-8")
-    output_bytes = output.encode("utf-8", errors="replace")
+    if isinstance(header, bytes):
+        header_str = header.decode("utf-8", errors="replace")
+        header_bytes = header
+    else:
+        header_str = str(header)
+        header_bytes = header_str.encode("utf-8", errors="replace")
+
+    if isinstance(output, bytes):
+        output_str = output.decode("utf-8", errors="replace")
+        output_bytes = output
+    else:
+        output_str = str(output)
+        output_bytes = output_str.encode("utf-8", errors="replace")
+
     prefix = b"[... log trimmed; showing tail only ...]\n"
 
     if len(header_bytes) + len(output_bytes) <= max_bytes:
-        body = output
+        body = output_str
     else:
         budget = max(0, max_bytes - len(header_bytes) - len(prefix))
         if budget > 0:
@@ -165,7 +177,7 @@ def format_log_section(
 
     if not body.endswith("\n"):
         body += "\n"
-    return f"{header}{body}"
+    return f"{header_str}{body}"
 
 
 def write_log_with_tail(path, text, max_bytes=LOG_MAX_BYTES):
@@ -186,8 +198,8 @@ def write_log_with_tail(path, text, max_bytes=LOG_MAX_BYTES):
     prefix = b"[... log trimmed; showing tail only ...]\n"
 
     if header:
-        header_bytes = header.encode("utf-8")
-        body_bytes = body.encode("utf-8", errors="replace")
+        header_bytes = header.encode("utf-8", errors="replace") if isinstance(header, str) else header
+        body_bytes = body.encode("utf-8", errors="replace") if isinstance(body, str) else body
         tail_budget = max(0, max_bytes - len(header_bytes) - len(prefix))
         if tail_budget > 0:
             tail = body_bytes[-tail_budget:]
@@ -196,7 +208,7 @@ def write_log_with_tail(path, text, max_bytes=LOG_MAX_BYTES):
                 parts = tail_str.split("\n", 1)
                 if parts[1]:
                     tail_str = parts[1]
-            trimmed = header_bytes + prefix + tail_str.encode("utf-8")
+            trimmed = header_bytes + prefix + tail_str.encode("utf-8", errors="replace")
         else:
             trimmed = header_bytes + prefix
     else:
@@ -208,7 +220,7 @@ def write_log_with_tail(path, text, max_bytes=LOG_MAX_BYTES):
                 parts = tail_str.split("\n", 1)
                 if parts[1]:
                     tail_str = parts[1]
-            trimmed = prefix + tail_str.encode("utf-8")
+            trimmed = prefix + tail_str.encode("utf-8", errors="replace")
         else:
             trimmed = prefix
 
@@ -231,7 +243,7 @@ def trim_file_to_tail(path, max_bytes=LOG_MAX_BYTES):
 
     prefix = b"[... log trimmed; showing tail only ...]\n"
     if header:
-        header_bytes = header.encode("utf-8")
+        header_bytes = header.encode("utf-8", errors="replace") if isinstance(header, str) else header
         tail_budget = max(0, max_bytes - len(header_bytes) - len(prefix))
         with open(path, "rb") as f:
             if tail_budget > 0:
@@ -245,7 +257,7 @@ def trim_file_to_tail(path, max_bytes=LOG_MAX_BYTES):
             if parts[1]:
                 tail_str = parts[1]
         with open(path, "wb") as f:
-            f.write(header_bytes + prefix + tail_str.encode("utf-8"))
+            f.write(header_bytes + prefix + tail_str.encode("utf-8", errors="replace"))
     else:
         tail_budget = max(0, max_bytes - len(prefix))
         with open(path, "rb") as f:
@@ -260,7 +272,7 @@ def trim_file_to_tail(path, max_bytes=LOG_MAX_BYTES):
             if parts[1]:
                 tail_str = parts[1]
         with open(path, "wb") as f:
-            f.write(prefix + tail_str.encode("utf-8"))
+            f.write(prefix + tail_str.encode("utf-8", errors="replace"))
 
 
 class LoggedProcessError(subprocess.CalledProcessError):
@@ -529,7 +541,7 @@ def run_bkg_fits_job(job):
             "--saveWorkspace",
             "--setParameters", f"r=0,{pdf_param}={pdf_idx},{pdf_param_new}={pdf_idx}",
             "--freezeParameters", f"r,{pdf_param},{pdf_param_new}",
-            "--setParameterRanges", f"mass={min_mass},{max_mass}",
+            # "--setParameterRanges", f"mass={min_mass},{max_mass}",
             # doesn't matter, r is frozen to 0
             "--rMin", "-10",
             "--rMax", "10",
@@ -772,7 +784,7 @@ def run_sb_single_fit_subjob(subjob):
             "--toysFile", toys_file,
             "-t", str(fit_toys),
             "-n", n_label,
-            "--robustFit", "1",
+            # "--robustFit", "1",
             "--cminDefaultMinimizerStrategy", "0",
             "--keepFailures",
             # "--setCrossingTolerance", "0.01",

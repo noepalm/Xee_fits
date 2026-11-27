@@ -47,25 +47,26 @@ def get_all_category_ids(category_type):
     return []
 
 
-def get_mass_range(region):
-    # ranges = {
-    #     "region0": {"min": 0.3, "min_limit": 0.5, "max": 2.4, "max_limit": 2.2},
-    #     "region1": {"min": 1.6, "min_limit": 1.8, "max": 4.6, "max_limit": 4.4},
-    #     "region2": {"min": 3.8, "min_limit": 4.0, "max": 11.0, "max_limit": 10.8},
-    # }
-    # ranges = {
-    #     "region0": {"min": 0.3, "min_limit": 0.5, "max": 2.4, "max_limit": 2.2},
-    #     "region1": {"min": 1.6, "min_limit": 1.8, "max": 6.0, "max_limit": 5.6},
-    #     "region2": {"min": 4.9, "min_limit": 5.4, "max": 10.5, "max_limit": 10},
-    # }
+SCRIPT_DIR = Path(__file__).resolve().parent
+UTIL_DIR = SCRIPT_DIR / "utilities"
+if str(UTIL_DIR) not in sys.path:
+    sys.path.insert(0, str(UTIL_DIR))
+
+try:
+    from region_definitions import get_mass_range as get_central_mass_range
+except ImportError:
+    get_central_mass_range = None
+
+
+def get_mass_range(region, config_path=None):
+    if get_central_mass_range is not None:
+        r = get_central_mass_range(region, config_path)
+        if r:
+            return r
     ranges = {
-        "region0": {"min": 0.3, "min_limit": 0.5, "max": 2.4, "max_limit": 2.2},
-        # "region1": {"min": 1.6, "min_limit": 1.8, "max": 5.3, "max_limit": 4.9},
-        # "region2": {"min": 4.5, "min_limit": 4.9, "max": 10.5, "max_limit": 10},
-        # "region1": {"min": 1.6, "min_limit": 1.8, "max": 7.0, "max_limit": 6.5},
-        "region1": {"min": 2.0, "min_limit": 2.2, "max": 7.0, "max_limit": 6.5},
-        # "region2": {"min": 6.0, "min_limit": 5.5, "max": 15.0, "max_limit": 14.5}, 
-        "region2": {"min": 6.0, "min_limit": 5.5, "max": 12.0, "max_limit": 11.0},
+        "region0": {"min": 0.3, "min_limit": 0.3, "max": 2.4, "max_limit": 2.25},
+        "region1": {"min": 2.0, "min_limit": 2.25, "max": 7.0, "max_limit": 6.45},
+        "region2": {"min": 6.0, "min_limit": 6.45, "max": 12.0, "max_limit": 10.5},
     }
     return ranges.get(region, {})
 
@@ -82,10 +83,16 @@ def get_mass_range(region):
 #         return (-30, 30)
 
 def get_mass_rmin_rmax(mass):
-    if mass < 1.5:
-        return (-50, 50)
-    else:
-        return (-30, 30)
+    boundaries = {0 : (0, 50), 1.25: (0,500), 2.0 : (0, 100), 3.0 : (0, 1000), 3.2 : (0, 100), 4.0 : (0, 10), 7.5: (0, 100), 9.0: (0, 2000)}
+
+    for threshold, (rmin, rmax) in sorted(boundaries.items()):
+        if mass >= threshold:
+            return (-rmax, rmax)
+
+    # if mass < 1.5:
+    #     return (-50, 50)
+    # else:
+    #     return (-30, 30) #was +-30
 
 
 def format_duration(seconds):
@@ -192,6 +199,12 @@ def parse_mass_selector(selector):
 
 def mass_is_selected(mass, selector):
     """Return True if mass passes the optional selector."""
+
+    # # TEMPORARY: skipping resonances
+    # resonance_masses = [[0.6, 0.7], [1.0, 1.1], [2.8, 3.2], [3.6, 3.8], [9.2, 10]]
+    # if (any(lower <= mass <= upper for lower, upper in resonance_masses)):
+    #     return False
+
     if not selector:
         return True
 
@@ -239,6 +252,7 @@ def run_fitdiag_draw_job(job):
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
+            timeout=1200,
         )
         header = "=" * 80
         output = proc.stdout if proc.stdout is not None else ""
@@ -258,14 +272,18 @@ def run_fitdiag_draw_job(job):
             shutil.copy2(job_log_path, str(dest_mass_dir))
 
     if not plot_only:
+        card_path = os.path.join(workdir, txt_file)
         root_path = os.path.join(workdir, root_file)
-        if not os.path.exists(root_path):
+        if not caching or not os.path.exists(root_path):
             try:
-                capture_and_buffer(["text2workspace.py", txt_file], cwd=workdir)
+                capture_and_buffer(["text2workspace.py", card_path, "-o", root_path], cwd=basedir)
             except subprocess.CalledProcessError:
-                flush_job_log()
-                copy_job_log_to_output()
-                return (False, f"text2workspace failed for {cat_name} M{mass} ({era}, {region}); see {job_log_path}")
+                try:
+                    capture_and_buffer(["text2workspace.py", txt_file], cwd=workdir)
+                except subprocess.CalledProcessError:
+                    flush_job_log()
+                    copy_job_log_to_output()
+                    return (False, f"text2workspace failed for {cat_name} M{mass} ({era}, {region}); see {job_log_path}")
         else:
             job_log_sections.append(f"SKIP: workspace exists, not running text2workspace: {root_path}\n")
 
@@ -280,29 +298,7 @@ def run_fitdiag_draw_job(job):
 
         eras = ["2022", "2022EE", "2023", "2023BPix"]
 
-        # #### FOR SLIDING WINDOW
-        # # 1. Parameter ranges [0, 10] separated by colons
-        # param_ranges = ":".join(
-        #     [f"t{i}_{era}_envelope=0,10" for i in range(15) for era in eras]
-        #     + [f"a{i}_{era}_envelope=0,10" for i in range(15) for era in eras]
-        # )
-
-        # # 2. Initial values (low orders = 0.001, higher orders = 0)
-        # set_params = ",".join(
-        #     [f"t{i}_{era}_envelope=0.001" for i in range(2) for era in eras]
-        #     + [f"t{i}_{era}_envelope=0" for i in range(2, 15) for era in eras]
-        #     + [f"a{i}_{era}_envelope=0.001" for i in range(3) for era in eras]
-        #     + [f"a{i}_{era}_envelope=0" for i in range(3, 15) for era in eras]
-        #     # + [f"CMS_EXO25020_bkgEnvelopeIdx_{era}=1" for era in eras]
-        # )
-
-        # # 3. Freeze higher orders
-        # freeze_params = ",".join(
-        #     [f"t{i}_{era}_envelope" for i in range(2, 15) for era in eras]
-        #     + [f"a{i}_{era}_envelope" for i in range(3, 15) for era in eras]
-        #     # + [f"CMS_EXO25020_bkgEnvelopeIdx_{era}" for era in eras]
-        # )
-
+        #### FOR SLIDING WINDOW
         # 1. Parameter ranges [0, 10] separated by colons
         param_ranges = ":".join(
             [f"t{i}_{era}_envelope=0,10" for i in range(15) for era in eras]
@@ -311,19 +307,43 @@ def run_fitdiag_draw_job(job):
 
         # 2. Initial values (low orders = 0.001, higher orders = 0)
         set_params = ",".join(
-            # [f"t{i}_{era}_envelope=0.001" for i in range(5) for era in eras]
-            [f"t{i}_{era}_envelope=0" for i in range(4, 15) for era in eras]
-            # + [f"a{i}_{era}_envelope=0.001" for i in range(7) for era in eras]
-            + [f"a{i}_{era}_envelope=0" for i in range(6, 15) for era in eras]
-            + [f"CMS_EXO25020_bkgEnvelopeIdx_{era}=0" for era in eras]
+            [f"t{i}_{era}_envelope=0.001" for i in range(2) for era in eras]
+            + [f"t{i}_{era}_envelope=0" for i in range(2, 15) for era in eras]
+            + [f"a{i}_{era}_envelope=0.001" for i in range(3) for era in eras]
+            + [f"a{i}_{era}_envelope=0" for i in range(3, 15) for era in eras]
+            # + [f"CMS_scale_e=3"]
+            # + [f"CMS_EXO25020_bkgEnvelopeIdx_{era}=1" for era in eras]
         )
 
         # 3. Freeze higher orders
         freeze_params = ",".join(
-            [f"t{i}_{era}_envelope" for i in range(4, 15) for era in eras]
-            + [f"a{i}_{era}_envelope" for i in range(6, 15) for era in eras]
-            + [f"CMS_EXO25020_bkgEnvelopeIdx_{era}" for era in eras]
+            [f"t{i}_{era}_envelope" for i in range(2, 15) for era in eras]
+            + [f"a{i}_{era}_envelope" for i in range(3, 15) for era in eras]
+            # + [f"CMS_scale_e"]
+            # + [f"CMS_EXO25020_bkgEnvelopeIdx_{era}" for era in eras]
         )
+
+        # # 1. Parameter ranges [0, 10] separated by colons
+        # param_ranges = ":".join(
+        #     [f"t{i}_{era}_envelope=0,10" for i in range(15) for era in eras]
+        #     + [f"a{i}_{era}_envelope=0,10" for i in range(15) for era in eras]
+        # )
+
+        # # 2. Initial values (low orders = 0.001, higher orders = 0)
+        # set_params = ",".join(
+        #     # [f"t{i}_{era}_envelope=0.001" for i in range(5) for era in eras]
+        #     [f"t{i}_{era}_envelope=0" for i in range(4, 15) for era in eras]
+        #     # + [f"a{i}_{era}_envelope=0.001" for i in range(7) for era in eras]
+        #     + [f"a{i}_{era}_envelope=0" for i in range(6, 15) for era in eras]
+        #     # + [f"CMS_EXO25020_bkgEnvelopeIdx_{era}=0" for era in eras]
+        # )
+
+        # # 3. Freeze higher orders
+        # freeze_params = ",".join(
+        #     [f"t{i}_{era}_envelope" for i in range(4, 15) for era in eras]
+        #     + [f"a{i}_{era}_envelope" for i in range(6, 15) for era in eras]
+        #     # + [f"CMS_EXO25020_bkgEnvelopeIdx_{era}" for era in eras]
+        # )
 
         fitdiag_cmd = [
             "combine",
@@ -338,8 +358,8 @@ def run_fitdiag_draw_job(job):
             # # "--setParameterRanges", param_ranges,
             # "--freezeParameters", freeze_params,
 
-            # "--setParameters", "CMS_EXO25020_bkgEnvelopeIdx_2022EE=0",
-            # "--freezeParameters", "CMS_EXO25020_bkgEnvelopeIdx_2022EE",
+            # "--setParameters", f"CMS_EXO25020_bkgEnvelopeIdx_{era}=1,t6_2022_envelope=0,t5_2022_envelope=0",
+            # "--freezeParameters", f"CMS_EXO25020_bkgEnvelopeIdx_{era},t6_2022_envelope,t5_2022_envelope",
 
             # "--setParameters", ",".join([f"t{i}_{era}_envelope=0" for i in range(2, 15) for era in ['2022', '2022EE', '2023', '2023BPix']]) + "," + ",".join([f"a{i}_{era}_envelope=0" for i in range(3, 15) for era in ['2022', '2022EE', '2023', '2023BPix']]),# + ",CMS_EXO25020_bkgEnvelopeIdx_2022=1",
             # "--freezeParameters", ",".join([f"t{i}_{era}_envelope" for i in range(2,15) for era in ['2022', '2022EE', '2023', '2023BPix']]) + "," + ",".join([f"a{i}_{era}_envelope" for i in range(3, 15) for era in ['2022', '2022EE', '2023', '2023BPix']]),# + ",CMS_EXO25020_bkgEnvelopeIdx_2022",
@@ -349,7 +369,13 @@ def run_fitdiag_draw_job(job):
             "--rMax", str(get_mass_rmin_rmax(mass)[1]),
             "--cminDefaultMinimizerStrategy", "0",
 
-            # "--robustFit", "1",
+            # "--freezeParameters", ",".join([f"CMS_EXO25020_signalModelSigmaNuisance_{era}" for era in ["2022", "2022EE", "2023", "2023BPix"]]),
+            # "--cminDefaultMinimizerTolerance", "0.001",
+            # "--cminDefaultMinimizerPrecision", "1e-12",
+
+            # "--freezeParameters", ",".join([f"CMS_EXO25020_bkgScale_{resonance}_{era}" for era in ["2022", "2022EE", "2023", "2023BPix"] for resonance in ["phi", "omega", "jpsi", "psi2s", "upsilon1s", "upsilon2s"]])
+
+            "--robustFit", "1",
             # "--X-rtd", "MINIMIZER_freezeDisassociatedParams",
             # "--cminRunAllDiscreteCombinations",
 
@@ -359,6 +385,11 @@ def run_fitdiag_draw_job(job):
             # "--setParameters", "signal_model_index_2023=0,signal_model_index_2022=0,signal_model_index_2022EE=0,signal_model_index_2023BPix=0",
             # "--freezeParameters", "signal_model_index_2023,signal_model_index_2022,signal_model_index_2022EE,signal_model_index_2023BPix",
         ]
+
+        ### NOTE!!! TEMPORARY. CURRENT BINNING TOO LARGE FOR (varied) SIGMA
+        if mass > 0.3 and mass < 0.7:
+            fitdiag_cmd.extend(["--freezeParameters", ",".join([f"CMS_EXO25020_signalModelSigmaNuisance_{era}" for era in ["2022", "2022EE", "2023", "2023BPix"]])])
+
         # "--preFitValue", "0",
         # "--freezeParameters", "mean_nuisance_electronScaleVariation",
 
@@ -377,6 +408,7 @@ def run_fitdiag_draw_job(job):
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
                     text=True,
+                    timeout=1200,
                 )
                 fitdiag_section = f"{header}\nCMD: {fitdiag_cmd_str}\nRET: {proc.returncode}\n{header}\n{proc.stdout or ''}\n"
                 write_log_with_head_tail(fitdiag_log, fitdiag_section)
@@ -457,29 +489,7 @@ def run_single_multidim_job(task):
 
     eras = ["2022", "2022EE", "2023", "2023BPix"]
 
-    # ### FOR SLIDING WINDOW
-    # # 1. Parameter ranges [0, 10] separated by colons
-    # param_ranges = ":".join(
-    #     [f"t{i}_{era}_envelope=0,10" for i in range(15) for era in eras]
-    #     + [f"a{i}_{era}_envelope=0,10" for i in range(15) for era in eras]
-    # )
-
-    # # 2. Initial values (low orders = 0.001, higher orders = 0)
-    # set_params = ",".join(
-    #     [f"t{i}_{era}_envelope=0.001" for i in range(2) for era in eras]
-    #     + [f"t{i}_{era}_envelope=0" for i in range(2, 15) for era in eras]
-    #     + [f"a{i}_{era}_envelope=0.001" for i in range(3) for era in eras]
-    #     + [f"a{i}_{era}_envelope=0" for i in range(3, 15) for era in eras]
-    #     + [f"CMS_EXO25020_bkgEnvelopeIdx_{era}=1" for era in eras]
-    # )
-
-    # # 3. Freeze higher orders
-    # freeze_params = ",".join(
-    #     [f"t{i}_{era}_envelope" for i in range(2, 15) for era in eras]
-    #     + [f"a{i}_{era}_envelope" for i in range(3, 15) for era in eras]
-    #     + [f"CMS_EXO25020_bkgEnvelopeIdx_{era}" for era in eras]
-    # )
-
+    ### FOR SLIDING WINDOW
     # 1. Parameter ranges [0, 10] separated by colons
     param_ranges = ":".join(
         [f"t{i}_{era}_envelope=0,10" for i in range(15) for era in eras]
@@ -488,19 +498,41 @@ def run_single_multidim_job(task):
 
     # 2. Initial values (low orders = 0.001, higher orders = 0)
     set_params = ",".join(
-        # [f"t{i}_{era}_envelope=0.001" for i in range(5) for era in eras]
-        [f"t{i}_{era}_envelope=0" for i in range(4, 15) for era in eras]
-        # + [f"a{i}_{era}_envelope=0.001" for i in range(7) for era in eras]
-        + [f"a{i}_{era}_envelope=0" for i in range(6, 15) for era in eras]
+        [f"t{i}_{era}_envelope=0.001" for i in range(2) for era in eras]
+        + [f"t{i}_{era}_envelope=0" for i in range(2, 15) for era in eras]
+        + [f"a{i}_{era}_envelope=0.001" for i in range(3) for era in eras]
+        + [f"a{i}_{era}_envelope=0" for i in range(3, 15) for era in eras]
         # + [f"CMS_EXO25020_bkgEnvelopeIdx_{era}=1" for era in eras]
     )
 
     # 3. Freeze higher orders
     freeze_params = ",".join(
-        [f"t{i}_{era}_envelope" for i in range(4, 15) for era in eras]
-        + [f"a{i}_{era}_envelope" for i in range(6, 15) for era in eras]
+        [f"t{i}_{era}_envelope" for i in range(2, 15) for era in eras]
+        + [f"a{i}_{era}_envelope" for i in range(3, 15) for era in eras]
         # + [f"CMS_EXO25020_bkgEnvelopeIdx_{era}" for era in eras]
     )
+
+    # # 1. Parameter ranges [0, 10] separated by colons
+    # param_ranges = ":".join(
+    #     [f"t{i}_{era}_envelope=0,10" for i in range(15) for era in eras]
+    #     + [f"a{i}_{era}_envelope=0,10" for i in range(15) for era in eras]
+    # )
+
+    # # 2. Initial values (low orders = 0.001, higher orders = 0)
+    # set_params = ",".join(
+    #     # [f"t{i}_{era}_envelope=0.001" for i in range(5) for era in eras]
+    #     [f"t{i}_{era}_envelope=0" for i in range(4, 15) for era in eras]
+    #     # + [f"a{i}_{era}_envelope=0.001" for i in range(7) for era in eras]
+    #     + [f"a{i}_{era}_envelope=0" for i in range(6, 15) for era in eras]
+    #     # + [f"CMS_EXO25020_bkgEnvelopeIdx_{era}=1" for era in eras]
+    # )
+
+    # # 3. Freeze higher orders
+    # freeze_params = ",".join(
+    #     [f"t{i}_{era}_envelope" for i in range(4, 15) for era in eras]
+    #     + [f"a{i}_{era}_envelope" for i in range(6, 15) for era in eras]
+    #     # + [f"CMS_EXO25020_bkgEnvelopeIdx_{era}" for era in eras]
+    # )
     
     if mode == "Bonly":
         log_file = os.path.join(workdir, f"fitMultiDimFit_Bonly_{cat_name}{fit_tag_label}_{era}.log")
@@ -510,9 +542,6 @@ def run_single_multidim_job(task):
             "-M", "MultiDimFit",
             root_file,
             "--saveWorkspace",
-
-            "--setParameters", "r=0",
-            "--freezeParameters", "r",
 
             # "--setParameters", set_params + ",r=0",
             # "--setParameterRanges", param_ranges,
@@ -524,11 +553,13 @@ def run_single_multidim_job(task):
             # "--X-rtd", "MINIMIZER_freezeDisassociatedParams",
             # "--cminRunAllDiscreteCombinations",
             "--robustFit", "1",
+            "--robustHesse", "1",
+            "--robustHesseSave", "1",
 
             "--rMin", str(get_mass_rmin_rmax(mass)[0]),
             "--rMax", str(get_mass_rmin_rmax(mass)[1]),
             "--keepFailures",
-            "-n", f"_{cat_name}{fit_tag_label}_{era}_BfitDiagnostics_inclusive_2022.logonly",
+            "-n", f"_{cat_name}{fit_tag_label}_{era}_Bonly",
             "-v", "2", #3
             # "--setParameters", "r=0,signal_model_index_2023=0,signal_model_index_2022=0,signal_model_index_2022EE=0,signal_model_index_2023BPix=0",
             # "--freezeParameters", "r,signal_model_index_2023,signal_model_index_2022,signal_model_index_2022EE,signal_model_index_2023BPix",
@@ -552,10 +583,13 @@ def run_single_multidim_job(task):
             "--keepFailures",
             "-n", f"_{cat_name}{fit_tag_label}_{era}_SB",
             "-v", "2", #3
+            
             "--robustFit", "1",
+            "--robustHesse", "1",
+            "--robustHesseSave", "1",
 
             # "--setParameters", set_params,
-            # "--setParameterRanges", param_ranges,
+            # # "--setParameterRanges", param_ranges,
             # "--freezeParameters", freeze_params,
 
             # "--setParameters", "signal_model_index_2023=0,signal_model_index_2022=0,signal_model_index_2022EE=0,signal_model_index_2023BPix=0",
@@ -616,7 +650,7 @@ def main():
         "--eras",
         nargs="+",
         default=[],
-        choices=["2022", "2022EE", "2023", "2023BPix"],
+        choices=["2022", "2022EE", "2023", "2023BPix", "allYears"],
         help="One or more eras to process",
     )
     parser.add_argument("--era", dest="eras", action="append", help="Deprecated: use --eras instead")
@@ -628,12 +662,24 @@ def main():
         help="Run only MultiDimFit phase, skipping FitDiagnostics/draw and summary plotting",
     )
     parser.add_argument(
-        "--mass_selector",
+        "--fitdiagnostics_only",
+        action="store_true",
+        help="Run only FitDiagnostics phase, skipping MultiDimFit and summary plotting",
+    )
+    parser.add_argument(
+        "--mass_selector", "--mass_select", "--masses", "--mass", "--points",
+        dest="mass_selector",
         default="",
         help=(
             "Optional mass selector: 'min:max' for range, or 'm1,m2,m3' for explicit points "
             "(single value 'm' is also accepted). Only selected masses are queued."
         ),
+    )
+    parser.add_argument(
+        "--regions_config",
+        type=str,
+        default=None,
+        help="Path to custom region definitions JSON (default: scripts/utilities/region_definitions.json)",
     )
 
     args = parser.parse_args()
@@ -656,7 +702,7 @@ def main():
         regions = ["region1"]
 
     if args.eras:
-        eras = [e for e in args.eras if e in ["2022", "2022EE", "2023", "2023BPix"]]
+        eras = [e for e in args.eras if e in ["2022", "2022EE", "2023", "2023BPix", "allYears"]]
     else:
         eras = ["2023"]
 
@@ -760,7 +806,7 @@ def main():
             print(f"  WARNING: Input directory does not exist: {ee_dir}")
             continue
 
-        mass_range = get_mass_range(region)
+        mass_range = get_mass_range(region, args.regions_config)
         mass_dirs = [d for d in ee_dir.iterdir() if d.is_dir() and d.name.replace('.', '').replace('-', '').isdigit()]
         mass_dirs = sorted(mass_dirs, key=lambda d: float(d.name))
         print(f"  Found {len(mass_dirs)} mass directories")
@@ -866,7 +912,12 @@ def main():
     # ========================================================================
     multidim_failed = 0
     multidim_completed = 0
-    if (args.multidim_only or not args.plot_only) and successful_jobs:
+    if (args.fitdiagnostics_only):
+        print("\n" + "=" * 80)
+        print("PHASE 3: Skipped (--fitdiagnostics_only enabled)")
+        print("=" * 80 + "\n")
+        phase_durations["phase3_multidim"] = 0.0
+    elif (args.multidim_only or not args.plot_only) and successful_jobs:
         print("\n" + "=" * 80)
         print("PHASE 3: Running MultiDimFit jobs (B-only + S+B)")
         print("=" * 80 + "\n")
@@ -913,9 +964,9 @@ def main():
     # ========================================================================
     # PHASE 4: Generate summary plots
     # ========================================================================
-    if args.multidim_only:
+    if args.multidim_only or args.fitdiagnostics_only:
         print("\n" + "=" * 80)
-        print("PHASE 4: Skipped (--multidim_only enabled)")
+        print("PHASE 4: Skipped (--multidim_only or --fitdiagnostics_only enabled)")
         print("=" * 80 + "\n")
         phase_durations["phase4_summary_plots"] = 0.0
     else:

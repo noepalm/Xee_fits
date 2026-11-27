@@ -123,12 +123,12 @@ def plot_resolution_uncertainty_all_eras(
             label=era,
         )
 
-    ax.set_xlabel(r"$M(Z_D)$ [GeV]")
+    ax.set_xlabel(r"$m_X$ [GeV]")
     ax.set_ylabel(ylabel)
     ax.set_xlim(xlim)
     ax.legend(loc="best", fontsize=16)
     ax.grid(True)
-    hep.cms.label(loc=0, data=True, label="Preliminary", com=13.6, ax=ax)
+    hep.cms.label(loc=0, data=False, label="Preliminary", com=13.6, ax=ax)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     for ext in ["png", "pdf"]:

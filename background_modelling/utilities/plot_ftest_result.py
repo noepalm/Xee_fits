@@ -516,7 +516,7 @@ def main() -> int:
         ax.grid(True, alpha=0.4)
         ax.legend(loc="best")
         ax.set_yscale("log")
-        hep.cms.label(loc=0, data=True, label="Preliminary", lumi=lumi[args.era], com=13.6, year=str(args.era), ax=ax)
+        hep.cms.label(loc=0, data=True, label="Preliminary", lumi=lumi[args.era], com=13.6, ax=ax)
 
         positive_data_low = []
         positive_data_high = []
@@ -553,7 +553,7 @@ def main() -> int:
         ax_pull.axhline(3.0, linestyle="--", linewidth=0.8, color="gray", alpha=0.7)
         ax_pull.axhline(-3.0, linestyle="--", linewidth=0.8, color="gray", alpha=0.7)
         ax_pull.set_ylabel("Pulls")
-        ax_pull.set_xlabel("m(ee) [GeV]")
+        ax_pull.set_xlabel(r"$m_{ee}$ [GeV]")
         ax_pull.set_ylim(-6, 6)
         ax_pull.grid(True, alpha=0.3)
         plt.setp(ax.get_xticklabels(), visible=False)

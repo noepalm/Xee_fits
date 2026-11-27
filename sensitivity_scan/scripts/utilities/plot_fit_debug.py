@@ -10,7 +10,10 @@ from pathlib import Path
 # CUSTOM_XMIN = 1.7   # e.g. 1.8
 # CUSTOM_XMAX = 2.2   # e.g. 2.2
 
-CUSTOM_XMIN = 7.5   # e.g. 1.8
+# CUSTOM_XMIN = 1.6   # e.g. 1.8
+# CUSTOM_XMAX = 2.4   # e.g. 2.2
+
+CUSTOM_XMIN = 7   # e.g. 1.8
 CUSTOM_XMAX = 10   # e.g. 2.2
 
 # Manual per-era Y-bounds (None enables automatic computation)
@@ -30,6 +33,16 @@ PULL_YMIN = -4.5
 PULL_YMAX =  4.5
 # ==============================================================================
 
+def str2bool(v):
+    if isinstance(v, bool):
+        return v
+    if v.lower() in ('yes', 'true', 't', 'y', '1'):
+        return True
+    elif v.lower() in ('no', 'false', 'f', 'n', '0'):
+        return False
+    else:
+        raise argparse.ArgumentTypeError('Boolean value expected.')
+
 parser = argparse.ArgumentParser()
 parser.add_argument('-i', '--input', type=str, default='Xee_ee_4_2023.root', help='File containing input dataset and models')
 parser.add_argument('--basefolder', type=str, default='.', help='Base folder for input files')
@@ -39,29 +52,57 @@ parser.add_argument('-m', '--mass', type=float, default=3.0, help='Mass value to
 parser.add_argument('-c', '--cat_id', type=int, default=4, help='Category ID to plot')
 parser.add_argument('-r', '--region', type=str, default='region1', choices=["region0", "region1", "region2"])
 parser.add_argument('--era', type=str, default='2023', choices=["2022", "2022EE", "2023", "2023BPix", "allYears"])
-parser.add_argument('--binned', type=bool, default=False, help='Use binned dataset for plotting')
+parser.add_argument('--binned', type=str2bool, nargs='?', const=True, default=False, help='Use binned dataset for plotting')
 parser.add_argument('--tag', type=str, default='', help='Tag to append to output filename')
+parser.add_argument(
+    '--full_spectrum',
+    '--full-spectrum',
+    action='store_true',
+    default=False,
+    help='Optionally use the full mass spectrum as taken from the dataset/workspace (for sliding windows where the window is dynamic based on mass and already zoomed)',
+)
+parser.add_argument('--xmin', type=float, default=None, help='Custom minimum mass boundary')
+parser.add_argument('--xmax', type=float, default=None, help='Custom maximum mass boundary')
+parser.add_argument('--legend_xmin', '--legend-xmin', type=float, default=None, help='Custom legend xmin (NDC, default: 0.45)')
+parser.add_argument('--legend_ymin', '--legend-ymin', type=float, default=None, help='Custom legend ymin (NDC, default: 0.10)')
+parser.add_argument('--legend_width', '--legend-width', type=float, default=None, help='Custom legend width (NDC, default: 0.45)')
+parser.add_argument('--legend_height', '--legend-height', type=float, default=None, help='Custom legend height (NDC)')
+parser.add_argument('--legend_textsize', '--legend-textsize', type=float, default=None, help='Custom legend text size')
+parser.add_argument('--no_components', '--no-components', action='store_true', default=False, help='Optionally disable component histograms in the plot')
 args = parser.parse_args()
+
+mass_string = f"{args.mass:.2f}" if round(args.mass,2) != round(args.mass,1) else f"{args.mass:.1f}"
 
 ROOT.gROOT.SetBatch(True)
 ROOT.gStyle.SetOptStat(0)
 
 # Load workspace and variable
-f_ws = ROOT.TFile.Open(str(Path(args.basefolder) / f"{args.mass:.1f}" / args.input), "READ")
+f_ws = ROOT.TFile.Open(str(Path(args.basefolder) / mass_string / args.input), "READ")
 if not f_ws or f_ws.IsZombie():
     raise FileNotFoundError(f"Failed to open input workspace: {args.input}")
 
 ws = f_ws.Get("w")
 m = ws.var("mass")
 m.setUnit("GeV")
-m_min = CUSTOM_XMIN if CUSTOM_XMIN is not None else m.getMin()
-m_max = CUSTOM_XMAX if CUSTOM_XMAX is not None else m.getMax()
+
+if args.full_spectrum:
+    m_min = m.getMin()
+    m_max = m.getMax()
+else:
+    xmin_val = args.xmin if args.xmin is not None else CUSTOM_XMIN
+    xmax_val = args.xmax if args.xmax is not None else CUSTOM_XMAX
+    m_min = xmin_val if xmin_val is not None else m.getMin()
+    m_max = xmax_val if xmax_val is not None else m.getMax()
+
+print(f"DEBUG: Plotting mass range: [{m_min:.4f}, {m_max:.4f}] GeV (full_spectrum={args.full_spectrum})")
 
 # Retrieve dataset and luminosity
 lumi = 6.68
 if args.binned:
+    local_path = Path(args.basefolder) / mass_string / f"Xee_ee_{args.era}.input.root"
     common_path = Path(args.basefolder) / f"common/Xee_ee_{args.era}.input.root"
-    f_in = ROOT.TFile.Open(str(common_path), "READ")
+    target_path = local_path if local_path.exists() else common_path
+    f_in = ROOT.TFile.Open(str(target_path), "READ")
     if f_in and not f_in.IsZombie():
         ws_in = f_in.Get("w")
         dataset = ws_in.data("data_obs")
@@ -73,10 +114,11 @@ if args.binned:
 else:
     dataset = ws.data("data_obs")
 
+
 error_type = ROOT.RooAbsData.Poisson if (args.binned and "data" not in args.tag) else ROOT.RooAbsData.SumW2
 
 # Load fit diagnostics file
-f_fit = ROOT.TFile.Open(str(Path(args.basefolder) / f"{args.mass:.1f}" / args.fit_file), "READ")
+f_fit = ROOT.TFile.Open(str(Path(args.basefolder) / mass_string / args.fit_file), "READ")
 if not f_fit or f_fit.IsZombie():
     raise FileNotFoundError(f"Failed to open fit file: {args.fit_file}")
 
@@ -90,6 +132,51 @@ sig_shape = f_fit.Get(f"shapes_fit_s/{channel_name}/Zd")
 
 if not bkg_total or not sb_total:
     raise ValueError(f"Could not load shapes for {channel_name} from {args.fit_file}")
+
+# Retrieve resonances for current region
+REGION_RESONANCES = {
+    "region0": ["omega", "phi"],
+    "region1": ["jpsi", "psi2s"],
+    "region2": ["upsilon1s", "upsilon2s"],
+}
+
+RESONANCE_TITLES = {
+    "omega": "#omega",
+    "phi": "#phi",
+    "jpsi": "J/#psi",
+    "psi2s": "#psi(2S)",
+    "upsilon1s": "Y(1S)",
+    "upsilon2s": "Y(2S)",
+}
+
+res_list = REGION_RESONANCES.get(args.region, [])
+bkg_res_shapes = {}
+sb_res_shapes = {}
+
+for res in res_list:
+    h_b = f_fit.Get(f"shapes_fit_b/{channel_name}/{res}")
+    if h_b:
+        bkg_res_shapes[res] = h_b
+    h_s = f_fit.Get(f"shapes_fit_s/{channel_name}/{res}")
+    if h_s:
+        sb_res_shapes[res] = h_s
+
+# Retrieve non-resonant shape (e.g. dy)
+nonres_candidates = ["dy", "nonresonant", "nonresonant_bkg", "non_resonant"]
+nonres_b = None
+nonres_s = None
+
+for name in nonres_candidates:
+    h = f_fit.Get(f"shapes_fit_b/{channel_name}/{name}")
+    if h:
+        nonres_b = h
+        break
+
+for name in nonres_candidates:
+    h = f_fit.Get(f"shapes_fit_s/{channel_name}/{name}")
+    if h:
+        nonres_s = h
+        break
 
 # Retrieve norms
 bkg_total_norm = f_fit.Get("norm_fit_b").selectByName(f"{channel_name}/total_background").first().getValV()
@@ -112,7 +199,7 @@ fit_result_s = f_fit.Get("fit_s")
 fit_params = fit_result_s.floatParsFinal() if fit_result_s else None
 
 # 1. Format mass parameter name (e.g. 9.6 -> 9p6)
-mass_str = f"{args.mass:.1f}".replace('.', 'p')
+mass_str = mass_string.replace('.', 'p')
 mean_var_name = f"mean_test_M{mass_str}_{args.era}"
 
 mean_val, mean_err = None, None
@@ -128,6 +215,7 @@ if mean_val is None:
     # also retrieve scale value and set to post-fit; only par left floating in the RooFormula
     ws_scale_param = ws.obj(f"CMS_scale_e")
     ws_postfit_scale = fit_params.find(f"CMS_scale_e") #post-fit value
+    # ws_postfit_scale = fit_result_s.constPars().find(f"CMS_scale_e") #post-fit value
     ws_postfit_scale_val = None
     try:
         ws_postfit_scale_val = ws_postfit_scale.getVal()
@@ -139,7 +227,7 @@ if mean_val is None:
         mean_val = ws_mean_param.getVal()
         # mean_err = ws_mean_param.getError()
 
-print("DEBUG: found mean parameter:", mean_var_name, "=", mean_val, ", with scale = ", ws_scale_param.getVal())
+# print("DEBUG: found mean parameter:", mean_var_name, "=", mean_val, ", with scale = ", ws_scale_param.getVal())
 
 # 2. Retrieve CMS_scale_e post-fit value
 scale_e_val, scale_e_err = None, None
@@ -160,7 +248,8 @@ if fit_params:
 
 # Scale histograms by bin width to match event counts
 bin_width = bkg_total.GetBinWidth(1)
-for h in [bkg_total, bkg_s, sb_total, sig_shape]:
+all_shapes_to_scale = [bkg_total, bkg_s, sb_total, sig_shape, nonres_b, nonres_s] + list(bkg_res_shapes.values()) + list(sb_res_shapes.values())
+for h in all_shapes_to_scale:
     if h:
         h.Scale(bin_width)
 
@@ -169,10 +258,32 @@ bkg_total.SetLineColor(ROOT.kAzure + 1)
 bkg_total.SetLineWidth(2)
 bkg_total.SetLineStyle(2)
 
+if nonres_b:
+    nonres_b.SetLineColor(bkg_total.GetLineColor())
+    nonres_b.SetLineWidth(1)
+    nonres_b.SetLineStyle(4)
+
+for h in bkg_res_shapes.values():
+    h.SetLineColor(bkg_total.GetLineColor())
+    h.SetLineWidth(1)
+    h.SetLineStyle(1)
+
 if bkg_s:
     bkg_s.SetLineColor(ROOT.kTeal + 2)
     bkg_s.SetLineWidth(2)
     bkg_s.SetLineStyle(3)
+
+sb_res_color = bkg_s.GetLineColor() if bkg_s else (ROOT.kRed + 1)
+
+if nonres_s:
+    nonres_s.SetLineColor(sb_res_color)
+    nonres_s.SetLineWidth(1)
+    nonres_s.SetLineStyle(4)
+
+for h in sb_res_shapes.values():
+    h.SetLineColor(sb_res_color)
+    h.SetLineWidth(1)
+    h.SetLineStyle(1)
 
 sb_total.SetLineColor(ROOT.kRed + 1)
 sb_total.SetLineWidth(2)
@@ -184,6 +295,12 @@ if sig_shape:
 # Build data histogram
 nbins = bkg_total.GetNbinsX()
 data_h = dataset.createHistogram("data_hist", m, ROOT.RooFit.Binning(nbins))
+
+# Ensure bin uncertainties are Poisson errors: if TH1 error was populated as sumw2 = N^2 (error == content), fix to sqrt(N)
+if data_h.GetNbinsX() > 0 and data_h.GetBinContent(1) > 1 and abs(data_h.GetBinError(1) - data_h.GetBinContent(1)) < 1e-4:
+    for i in range(1, data_h.GetNbinsX() + 1):
+        c = data_h.GetBinContent(i)
+        data_h.SetBinError(i, sqrt(c) if c > 0 else 1.0)
 
 # ==============================================================================
 # AUTOMATIC OR OVERRIDDEN Y-BOUND DETERMINATION
@@ -229,8 +346,24 @@ for i in range(1, nbins + 1):
     if err > 0:
         chi2 += ((obs - exp) / err) ** 2
 
+# TEMPORARY FOR SLIDING WINDOW: freeze pdf params manually
+eras_for_freeze = ["2022", "2022EE", "2023", "2023BPix"]
+freeze_params = ",".join(
+    [f"t{i}_{era}_envelope" for i in range(2, 15) for era in eras_for_freeze]
+    + [f"a{i}_{era}_envelope" for i in range(3, 15) for era in eras_for_freeze]
+    # + [f"CMS_EXO25020_bkgEnvelopeIdx_{era}" for era in eras_for_freeze]
+)
+
+# freeze all pdf params in the list
+for param_name in freeze_params.split(","):
+    param = ws.pdf("model_s").getParameters(ws.data("data_obs")).find(param_name)
+    if param:
+        # print("DEBUG: successfuly froze parameter:", param_name)
+        param.setConstant(True)
+
 n_free_params = ws.pdf("model_s").getParameters(ws.data("data_obs")).selectByAttrib("Constant", False).getSize()
 ndof = max(nbins - 1 - n_free_params, 1)
+print("DEBUG: ndof = ", ndof, " (nbins=", nbins, ", n_free_params=", n_free_params, ")")
 reduced_chi2 = chi2 / ndof
 
 # ----------------- Canvas Setup -----------------
@@ -258,8 +391,21 @@ dataset.plotOn(frame, ROOT.RooFit.DataError(error_type), ROOT.RooFit.MarkerSize(
 frame.Draw()
 
 bkg_total.Draw("same hist")
+
 if bkg_s:
     bkg_s.Draw("same hist")
+
+if not args.no_components:
+    if nonres_b:
+        nonres_b.Draw("same hist")
+    for h in bkg_res_shapes.values():
+        h.Draw("same hist")
+    if nonres_s:
+        nonres_s.Draw("same hist")
+    for h in sb_res_shapes.values():
+        h.Draw("same hist")
+
+
 sb_total.Draw("same hist")
 if sig_shape:
     sig_shape.Draw("same hist")
@@ -269,20 +415,40 @@ frame.SetMinimum(y_min)
 frame.SetMaximum(y_max)
 
 # ----------------- Legend Setup -----------------
-xmin = 0.48 if args.region == "region0" else 0.50
-ymin = 0.10 if args.region == "region0" else 0.46
-yheight = 0.44 if args.region == "region0" else 0.42
+leg_xmin = args.legend_xmin if args.legend_xmin is not None else 0.45
+leg_ymin = args.legend_ymin if args.legend_ymin is not None else 0.10
+leg_width = args.legend_width if args.legend_width is not None else 0.45
 
-legend = ROOT.TLegend(xmin, ymin, xmin + 0.45, ymin + yheight)
+num_extra_entries = len(bkg_res_shapes) + len(sb_res_shapes) + (1 if nonres_b else 0) + (1 if nonres_s else 0)
+default_yheight = 0.37 + (0.015 * num_extra_entries if num_extra_entries > 0 else 0.0)
+leg_height = args.legend_height if args.legend_height is not None else default_yheight
+
+default_textsize = 0.024 if num_extra_entries > 0 else 0.028
+leg_textsize = args.legend_textsize if args.legend_textsize is not None else default_textsize
+
+legend = ROOT.TLegend(leg_xmin, leg_ymin, leg_xmin + leg_width, leg_ymin + leg_height)
 legend.SetFillStyle(0)
 legend.SetBorderSize(0)
 legend.SetTextFont(42)
-legend.SetTextSize(0.028)
+legend.SetTextSize(leg_textsize)
 legend.AddEntry(dataset, "Data", "p")
 legend.AddEntry(sb_total, f"#splitline{{Total S+B Fit = {sb_total_norm:.0f}}}{{#chi^2/ndof = {chi2:.2f} / {ndof} = {reduced_chi2:.2f}}}", "l")
 if bkg_s:
     legend.AddEntry(bkg_s, f"B component (S+B fit) = {bkg_s_norm:.0f}", "l")
 legend.AddEntry(bkg_total, f"Total B Fit (B-only) = {bkg_total_norm:.0f}", "l")
+
+if not args.no_components:
+    if nonres_b:
+        legend.AddEntry(nonres_b, "Non-res. (B-only)", "l")
+    if nonres_s:
+        legend.AddEntry(nonres_s, "Non-res. (S+B)", "l")
+
+    for res in res_list:
+        title = RESONANCE_TITLES.get(res, res)
+        if res in bkg_res_shapes:
+            legend.AddEntry(bkg_res_shapes[res], f"{title} (B-only)", "l")
+        if res in sb_res_shapes:
+            legend.AddEntry(sb_res_shapes[res], f"{title} (S+B)", "l")
 
 if sig_shape:
     # Build informative signal label with r, mean, and scale_e
@@ -404,12 +570,14 @@ leg_pull.AddEntry(pulls_b, "B-only", "pe")
 leg_pull.Draw()
 
 # ----------------- Save Outputs -----------------
-tag_label = f"_{args.tag}" if args.tag else ""
+# tag_label = f"_{args.tag}" if args.tag else ""
+tag_label = args.tag
 out_dir = args.output_folder #os.path.join(args.output_folder, "overlay")
+# out_dir = os.path.join(args.output_folder, "frozenNonRes")
 os.makedirs(out_dir, exist_ok=True)
 
 for ext in ['png', 'pdf']:
-    out_file = os.path.join(out_dir, f"fit_overlay_M{args.mass:.1f}{tag_label}_{args.era}.{ext}")
+    out_file = os.path.join(out_dir, f"fit_overlay_M{mass_string}{tag_label}_{args.era}.{ext}")
     c.SaveAs(out_file)
 
 print(f"[OK] Saved plots to {out_dir}")

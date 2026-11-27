@@ -1,11 +1,46 @@
 import argparse
 import re
+import sys
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import mplhep as hep
 import numpy as np
 import uproot
+
+script_dir = Path(__file__).resolve().parent
+if str(script_dir) not in sys.path:
+    sys.path.insert(0, str(script_dir))
+
+try:
+    from region_definitions import get_cr_masks
+except ImportError:
+    try:
+        from scripts.utilities.region_definitions import get_cr_masks
+    except ImportError:
+        get_cr_masks = None
+
+
+def is_in_masked_cr(mass_val, unmask_cr_args=None, regions_config=None):
+    """Check if mass falls in a CR that should be masked/skipped when plotting."""
+    if unmask_cr_args is not None:
+        norm_unmask = [str(x).strip().lower() for x in unmask_cr_args]
+        if len(norm_unmask) == 0 or "all" in norm_unmask or "true" in norm_unmask:
+            return False, None
+    else:
+        norm_unmask = []
+
+    if get_cr_masks is None:
+        raise RuntimeError("region_definitions.get_cr_masks could not be imported.")
+    all_masks = get_cr_masks(regions_config)
+
+    for cr in all_masks:
+        cname = cr.get("name", "").lower()
+        if cname not in norm_unmask:
+            if float(cr["low"]) <= mass_val <= float(cr["high"]):
+                return True, cr.get("name", "")
+    return False, None
+
 
 def extract_mass_region_kind(path):
     name = path.name
@@ -17,18 +52,29 @@ def extract_mass_region_kind(path):
 
 
 def read_gof_scores(root_path):
-    with uproot.open(root_path) as f:
-        tree = f["limit"]
-        values = tree["limit"].array(library="np")
-        return values
+    try:
+        p = Path(root_path)
+        if not p.exists() or p.stat().st_size < 1000:
+            return np.array([])
+        with uproot.open(root_path) as f:
+            if "limit" in f:
+                tree = f["limit"]
+                if "limit" in tree:
+                    return tree["limit"].array(library="np")
+    except Exception as e:
+        print(f"WARNING: Skipping unreadable/corrupted ROOT file {root_path}: {e}")
+    return np.array([])
 
 
-def collect_scores(outfolder, era, regions):
+def collect_scores(outfolder, era, regions, unmask_cr=None, regions_config=None):
     scores = {region: {"obs": [], "toys": []} for region in regions}
     root_files = list((Path(outfolder) / f"inclusive_{era}").rglob("higgsCombine*.GoodnessOfFit.mH*.root"))
     for root_path in root_files:
         mass, region, kind = extract_mass_region_kind(root_path)
         if region not in scores or kind is None:
+            continue
+        in_cr, cr_name = is_in_masked_cr(mass, unmask_cr, regions_config)
+        if in_cr:
             continue
         values = read_gof_scores(root_path)
         if values.size == 0:
@@ -59,10 +105,24 @@ def main():
         default=350.0,
         help="Expected GoF value for the reference line",
     )
+    parser.add_argument(
+        "--unmask_cr",
+        "--unmask_crs",
+        dest="unmask_cr",
+        nargs="*",
+        default=None,
+        help="Do not mask/skip mass points in control regions when plotting.",
+    )
+    parser.add_argument(
+        "--regions_config",
+        type=str,
+        default=None,
+        help="Path to custom region definitions JSON (default: scripts/utilities/region_definitions.json)",
+    )
     args = parser.parse_args()
 
     hep.style.use("CMS")
-    scores = collect_scores(args.outfolder, args.era, args.regions)
+    scores = collect_scores(args.outfolder, args.era, args.regions, args.unmask_cr, args.regions_config)
 
     fig, axes = plt.subplots(1, len(args.regions), figsize=(6.2 * len(args.regions), 6), sharey=True)
     if len(args.regions) == 1:

@@ -505,6 +505,19 @@ class BackgroundFitter:
             
         print(f"  Setup {len(self.resonant_backgrounds)} resonant background models")
         
+    def _use_signal_model_for(self, model_name: str) -> bool:
+        """Check if a given resonance should use the parametric signal model tails."""
+        sm_res = getattr(self.config, 'signal_model_res', False)
+        if not sm_res:
+            return False
+        if sm_res is True or (isinstance(sm_res, (list, tuple, set)) and "all" in sm_res):
+            return True
+        if isinstance(sm_res, (list, tuple, set)):
+            return any(target in model_name for target in sm_res)
+        if isinstance(sm_res, str):
+            return sm_res.lower() in ["true", "all", "1"] or sm_res in model_name
+        return False
+
     def _create_floating_resonant_models(self) -> Dict[str, ROOT.RooAbsPdf]:
         """Create floating resonant background models with configurable parameters"""
         models = {}
@@ -513,123 +526,419 @@ class BackgroundFitter:
         resonant_bkg_list = self.config.chosen_fit_region.backgrounds
 
         for model_name in resonant_bkg_list:
-            print(f"    Creating floating {model_name} resonant background for category {self.category.display_name}, region {self.config.chosen_fit_region}...", flush=True) #FIXME: remove flush
-            model_config = self.config.resonant_models.get(model_name)        
-            
-            # Create parameters and import them into workspace for ownership
-            params = {}
-            for param_name, init_val in model_config["initial_params"].items():
-                var_name = f"{model_name}_{param_name}{self.category.label}_{self.era}"
-                
-                # Set reasonable limits based on parameter type
-                if "mean" in param_name:
-                    # limits = (init_val * 0.95, init_val * 1.05)
-                    limits = (init_val * 0.98, init_val * 1.02)
-                elif "sigma" in param_name:
-                    # limits = (0.01, 0.2)
-                    limits = (init_val * 0.1, init_val * 3) #0.5,2
-                    # limits = (init_val * 0.5, init_val * 2) #0.5,2
-                elif param_name in ["alphaL", "alphaR"]:
-                    # limits = (0.1, 10)
-                    limits = (init_val * 0.5, init_val * 2)
-                    # limits = (init_val * 0.25, init_val * 8)
-                elif param_name in ["nL", "nR"]:
-                    # limits = (3, 50)
-                    limits = (0.1, 50)
-                    # limits = (init_val * 0.5, init_val * 2)
+
+            # Mode 1: Parametric resonant backgrounds using signal model tails
+            if self._use_signal_model_for(model_name):
+                if "upsilon" in model_name:
+                    print(f"    Creating parametric {model_name} resonant background for category {self.category.display_name}, region {self.config.chosen_fit_region}...", flush=True)
+                    model_config = self.config.resonant_models.get(model_name, {})
+                    title = model_config.get("title", model_name)
+
+                    # Ensure upsilon1s floating mean parameter exists in workspace
+                    u1_mean_name = f"upsilon1s_mean{self.category.label}_{self.era}"
+                    u1_mean = self.workspace.obj(u1_mean_name)
+                    if not u1_mean:
+                        u1_config = self.config.resonant_models.get("upsilon1s", {})
+                        u1_init = u1_config.get("initial_params", {}).get("mean", 9.46)
+                        u1_limits = (u1_init * 0.98, u1_init * 1.02)
+                        u1_mean = ROOT.RooRealVar(u1_mean_name, u1_mean_name, u1_init, u1_limits[0], u1_limits[1])
+                        print(f"DEBUG: created floating mass parameter {u1_mean_name} with init {u1_init}, limits {u1_limits}", flush=True)
+                        self.workspace.Import(u1_mean, ROOT.RooCmdArg())
+                        u1_mean = self.workspace.obj(u1_mean_name)
+
+                    # Define the mass parameter for this resonance
+                    if model_name == "upsilon1s":
+                        mass_param = u1_mean
+                    elif model_name == "upsilon2s":
+                        u2_mass_name = f"upsilon2s_mass{self.category.label}_{self.era}"
+                        u2_mass = self.workspace.obj(u2_mass_name)
+                        if not u2_mass:
+                            # Fixed shift relative to upsilon1s: 10.02 / 9.46
+                            u2_mass = ROOT.RooFormulaVar(u2_mass_name, "@0 * (10.02 / 9.46)", ROOT.RooArgList(u1_mean))
+                            print(f"DEBUG: created rigid mass formula {u2_mass_name} tied to {u1_mean_name}", flush=True)
+                            self.workspace.Import(u2_mass, ROOT.RooCmdArg())
+                            u2_mass = self.workspace.obj(u2_mass_name)
+                        mass_param = u2_mass
+                    else:
+                        mass_param = u1_mean
+
+                    # Build parametric Double Crystal Ball parameters as RooFormulaVars of mass_param
+                    # Linear formulas: par0 + par1 * mass_param
+                    params = {}
+                    dcb_param_names = ["mean", "sigma", "alphaL", "nL", "alphaR", "nR"]
+                    for param_name in dcb_param_names:
+                        # Look up par0 and par1 in workspace
+                        p0 = self.workspace.obj(f"{param_name}_fit_par0_{self.era}")
+                        if not p0 and hasattr(self, "category") and self.category:
+                            p0 = self.workspace.obj(f"{param_name}_fit_par0{self.category.label}_{self.era}")
+                        if not p0:
+                            p0 = self.workspace.obj(f"{param_name}_fit_par0")
+
+                        p1 = self.workspace.obj(f"{param_name}_fit_par1_{self.era}")
+                        if not p1 and hasattr(self, "category") and self.category:
+                            p1 = self.workspace.obj(f"{param_name}_fit_par1{self.category.label}_{self.era}")
+                        if not p1:
+                            p1 = self.workspace.obj(f"{param_name}_fit_par1")
+
+                        if not p0 or not p1:
+                            raise ValueError(f"Could not find {param_name}_fit_par0 / par1 for era {self.era} in workspace")
+
+                        formula_name = f"{model_name}_{param_name}_formula{self.category.label}_{self.era}"
+                        formula_var = self.workspace.obj(formula_name)
+                        if not formula_var:
+                            formula_var = ROOT.RooFormulaVar(formula_name, "@0 + @1 * @2", ROOT.RooArgList(p0, p1, mass_param))
+                            self.workspace.Import(formula_var, ROOT.RooCmdArg())
+                            formula_var = self.workspace.obj(formula_name)
+                        params[param_name] = formula_var
+                        print(f"DEBUG: created {model_name} parameter {param_name} -> {formula_name} = {formula_var.getVal():.5f}", flush=True)
+
+                    # Create double-sided Crystal Ball
+                    full_model_name = f"{model_name}_resonant_bkg{self.category.label}_{self.era}"
+                    model = ROOT.RooCrystalBall(
+                        full_model_name, title,
+                        self.mass_var,
+                        params["mean"], params["sigma"],
+                        params["alphaL"], params["nL"],
+                        params["alphaR"], params["nR"]
+                    )
+                    print(f"DEBUG: created parametric model {model} with name {full_model_name}", flush=True)
+
+                    # Import model into workspace to maintain ownership
+                    self.workspace.Import(model, ROOT.RooFit.RecycleConflictNodes())
+                    models[model_name] = self.workspace.obj(full_model_name)
+
+                elif "jpsi" in model_name:
+                    print(f"    Creating parametric {model_name} resonant background (DCB with signal tails + Gauss core) for category {self.category.display_name}, region {self.config.chosen_fit_region}...", flush=True)
+                    model_config = self.config.resonant_models.get(model_name, {})
+                    title = model_config.get("title", model_name)
+
+                    # Mean and sigma are fit to data
+                    mean_name = f"{model_name}_mean{self.category.label}_{self.era}"
+                    mean_var = self.workspace.obj(mean_name)
+                    if not mean_var:
+                        default_mean = 3.059
+                        mean_init = model_config.get("initial_params", {}).get("mean", default_mean)
+                        mean_limits = model_config.get("param_limits_override", {}).get("mean", (mean_init * 0.98, mean_init * 1.02))
+                        mean_var = ROOT.RooRealVar(mean_name, mean_name, mean_init, mean_limits[0], mean_limits[1])
+                        print(f"DEBUG: created floating mass parameter {mean_name} with init {mean_init}, limits {mean_limits}", flush=True)
+                        self.workspace.Import(mean_var, ROOT.RooCmdArg())
+                        mean_var = self.workspace.obj(mean_name)
+
+                    sigma_name = f"{model_name}_sigma{self.category.label}_{self.era}"
+                    sigma_var = self.workspace.obj(sigma_name)
+                    if not sigma_var:
+                        default_sigma = 0.083
+                        sigma_init = model_config.get("initial_params", {}).get("sigma", default_sigma)
+                        sigma_limits = model_config.get("param_limits_override", {}).get("sigma", (sigma_init * 0.1, sigma_init * 3))
+                        sigma_var = ROOT.RooRealVar(sigma_name, sigma_name, sigma_init, sigma_limits[0], sigma_limits[1])
+                        print(f"DEBUG: created floating sigma parameter {sigma_name} with init {sigma_init}, limits {sigma_limits}", flush=True)
+                        self.workspace.Import(sigma_var, ROOT.RooCmdArg())
+                        sigma_var = self.workspace.obj(sigma_name)
+
+                    params = {
+                        "mean": mean_var,
+                        "sigma": sigma_var
+                    }
+
+                    # Build parametric Double Crystal Ball tail parameters frozen to signal model as RooFormulaVars of mean_var
+                    tail_param_names = ["alphaL", "nL", "alphaR", "nR"]
+                    for param_name in tail_param_names:
+                        p0 = self.workspace.obj(f"{param_name}_fit_par0_{self.era}")
+                        if not p0 and hasattr(self, "category") and self.category:
+                            p0 = self.workspace.obj(f"{param_name}_fit_par0{self.category.label}_{self.era}")
+                        if not p0:
+                            p0 = self.workspace.obj(f"{param_name}_fit_par0")
+
+                        p1 = self.workspace.obj(f"{param_name}_fit_par1_{self.era}")
+                        if not p1 and hasattr(self, "category") and self.category:
+                            p1 = self.workspace.obj(f"{param_name}_fit_par1{self.category.label}_{self.era}")
+                        if not p1:
+                            p1 = self.workspace.obj(f"{param_name}_fit_par1")
+
+                        if not p0 or not p1:
+                            raise ValueError(f"Could not find {param_name}_fit_par0 / par1 for era {self.era} in workspace")
+
+                        formula_name = f"{model_name}_{param_name}_formula{self.category.label}_{self.era}"
+                        formula_var = self.workspace.obj(formula_name)
+                        if not formula_var:
+                            formula_var = ROOT.RooFormulaVar(formula_name, "@0 + @1 * @2", ROOT.RooArgList(p0, p1, mean_var))
+                            self.workspace.Import(formula_var, ROOT.RooCmdArg())
+                            formula_var = self.workspace.obj(formula_name)
+                        params[param_name] = formula_var
+                        print(f"DEBUG: created {model_name} parameter {param_name} -> {formula_name} = {formula_var.getVal():.5f}", flush=True)
+
+                    # DCB component
+                    cb_model = ROOT.RooCrystalBall(
+                        f"{model_name}_cb{self.category.label}_{self.era}",
+                        title,
+                        self.mass_var,
+                        params["mean"], params["sigma"],
+                        params["alphaL"], params["nL"],
+                        params["alphaR"], params["nR"]
+                    )
+
+                    # Floating Gaussian core component
+                    mean_core_name = f"{model_name}_mean_core{self.category.label}_{self.era}"
+                    sigma_core_name = f"{model_name}_sigma_core{self.category.label}_{self.era}"
+                    mean_core = self.workspace.obj(mean_core_name)
+                    sigma_core = self.workspace.obj(sigma_core_name)
+
+                    mean_core_init = model_config.get("initial_params", {}).get("mean_core", 3.1)
+                    sigma_core_init = model_config.get("initial_params", {}).get("sigma_core", 0.04)
+
+                    if not mean_core:
+                        mean_core = ROOT.RooRealVar(
+                            mean_core_name, mean_core_name,
+                            mean_core_init,
+                            mean_core_init * 0.95,
+                            mean_core_init * 1.05
+                        )
+                        self.workspace.Import(mean_core, ROOT.RooCmdArg())
+                        mean_core = self.workspace.obj(mean_core_name)
+
+                    if not sigma_core:
+                        sigma_core = ROOT.RooRealVar(
+                            sigma_core_name, sigma_core_name,
+                            sigma_core_init,
+                            0.01,
+                            0.2
+                        )
+                        self.workspace.Import(sigma_core, ROOT.RooCmdArg())
+                        sigma_core = self.workspace.obj(sigma_core_name)
+
+                    frac_name = f"{model_name}_core_frac{self.category.label}_{self.era}"
+                    core_frac = self.workspace.obj(frac_name)
+                    if not core_frac:
+                        core_frac = ROOT.RooRealVar(frac_name, frac_name, 0.5, 0.0, 1.0)
+                        self.workspace.Import(core_frac, ROOT.RooCmdArg())
+                        core_frac = self.workspace.obj(frac_name)
+
+                    gauss_model = ROOT.RooGaussian(
+                        f"{model_name}_gauss{self.category.label}_{self.era}",
+                        title,
+                        self.mass_var,
+                        mean_core,
+                        sigma_core
+                    )
+
+                    self.workspace.Import(cb_model, ROOT.RooFit.RecycleConflictNodes())
+                    self.workspace.Import(gauss_model, ROOT.RooFit.RecycleConflictNodes())
+                    cb_model = self.workspace.obj(f"{model_name}_cb{self.category.label}_{self.era}")
+                    gauss_model = self.workspace.obj(f"{model_name}_gauss{self.category.label}_{self.era}")
+
+                    # Combined J/psi model = DCB + Gaussian
+                    full_model_name = f"{model_name}_resonant_bkg{self.category.label}_{self.era}"
+                    model = ROOT.RooAddPdf(
+                        full_model_name,
+                        title,
+                        ROOT.RooArgList(cb_model, gauss_model),
+                        ROOT.RooArgList(core_frac)
+                    )
+                    # # Single DCB J/psi model (test)
+                    # full_model_name = f"{model_name}_resonant_bkg{self.category.label}_{self.era}"
+                    # model = cb_model.Clone(full_model_name)
+
+                    print(f"DEBUG: created DCB+Gauss model {model} with name {full_model_name}", flush=True)
+                    self.workspace.Import(model, ROOT.RooFit.RecycleConflictNodes())
+                    models[model_name] = self.workspace.obj(full_model_name)
+
+                elif any(res in model_name for res in ["psi2s", "phi", "omega"]):
+                    print(f"    Creating parametric {model_name} resonant background (DCB) for category {self.category.display_name}, region {self.config.chosen_fit_region}...", flush=True)
+                    model_config = self.config.resonant_models.get(model_name, {})
+                    title = model_config.get("title", model_name)
+
+                    default_means = {"psi2s": 3.686, "phi": 1.020, "omega": 0.782}
+                    default_sigmas = {"psi2s": 0.06, "phi": 0.015, "omega": 0.015}
+                    res_key = next((k for k in ["psi2s", "phi", "omega"] if k in model_name), "psi2s")
+                    default_mean = default_means.get(res_key, 1.0)
+                    default_sigma = default_sigmas.get(res_key, 0.05)
+
+                    mean_name = f"{model_name}_mean{self.category.label}_{self.era}"
+                    mean_var = self.workspace.obj(mean_name)
+                    if not mean_var:
+                        mean_init = model_config.get("initial_params", {}).get("mean", default_mean)
+                        default_window = 0.03 if ("phi" in model_name or "omega" in model_name) else 0.02
+                        mean_limits = model_config.get("param_limits_override", {}).get("mean", (mean_init * (1 - default_window), mean_init * (1 + default_window)))
+                        mean_var = ROOT.RooRealVar(mean_name, mean_name, mean_init, mean_limits[0], mean_limits[1])
+                        print(f"DEBUG: created floating mass parameter {mean_name} with init {mean_init}, limits {mean_limits}", flush=True)
+                        self.workspace.Import(mean_var, ROOT.RooCmdArg())
+                        mean_var = self.workspace.obj(mean_name)
+
+                    sigma_name = f"{model_name}_sigma{self.category.label}_{self.era}"
+                    sigma_var = self.workspace.obj(sigma_name)
+                    if not sigma_var:
+                        sigma_init = model_config.get("initial_params", {}).get("sigma", default_sigma)
+                        sigma_limits = model_config.get("param_limits_override", {}).get("sigma", (sigma_init * 0.1, sigma_init * 3))
+                        sigma_var = ROOT.RooRealVar(sigma_name, sigma_name, sigma_init, sigma_limits[0], sigma_limits[1])
+                        print(f"DEBUG: created floating sigma parameter {sigma_name} with init {sigma_init}, limits {sigma_limits}", flush=True)
+                        self.workspace.Import(sigma_var, ROOT.RooCmdArg())
+                        sigma_var = self.workspace.obj(sigma_name)
+
+                    params = {
+                        "mean": mean_var,
+                        "sigma": sigma_var
+                    }
+
+                    tail_param_names = ["alphaL", "nL", "alphaR", "nR"]
+                    for param_name in tail_param_names:
+                        p0 = self.workspace.obj(f"{param_name}_fit_par0_{self.era}")
+                        if not p0 and hasattr(self, "category") and self.category:
+                            p0 = self.workspace.obj(f"{param_name}_fit_par0{self.category.label}_{self.era}")
+                        if not p0:
+                            p0 = self.workspace.obj(f"{param_name}_fit_par0")
+
+                        p1 = self.workspace.obj(f"{param_name}_fit_par1_{self.era}")
+                        if not p1 and hasattr(self, "category") and self.category:
+                            p1 = self.workspace.obj(f"{param_name}_fit_par1{self.category.label}_{self.era}")
+                        if not p1:
+                            p1 = self.workspace.obj(f"{param_name}_fit_par1")
+
+                        if not p0 or not p1:
+                            raise ValueError(f"Could not find {param_name}_fit_par0 / par1 for era {self.era} in workspace")
+
+                        formula_name = f"{model_name}_{param_name}_formula{self.category.label}_{self.era}"
+                        formula_var = self.workspace.obj(formula_name)
+                        if not formula_var:
+                            formula_var = ROOT.RooFormulaVar(formula_name, "@0 + @1 * @2", ROOT.RooArgList(p0, p1, mean_var))
+                            self.workspace.Import(formula_var, ROOT.RooCmdArg())
+                            formula_var = self.workspace.obj(formula_name)
+                        params[param_name] = formula_var
+                        print(f"DEBUG: created {model_name} parameter {param_name} -> {formula_name} = {formula_var.getVal():.5f}", flush=True)
+
+                    full_model_name = f"{model_name}_resonant_bkg{self.category.label}_{self.era}"
+                    model = ROOT.RooCrystalBall(
+                        full_model_name, title,
+                        self.mass_var,
+                        params["mean"], params["sigma"],
+                        params["alphaL"], params["nL"],
+                        params["alphaR"], params["nR"]
+                    )
+                    print(f"DEBUG: created single DCB parametric model {model} with name {full_model_name}", flush=True)
+                    self.workspace.Import(model, ROOT.RooFit.RecycleConflictNodes())
+                    models[model_name] = self.workspace.obj(full_model_name)
+
                 else:
-                    limits = (0.1, 10)
-                    # limits = (init_val * 0.5, init_val * 2)
-                    
-                param = ROOT.RooRealVar(var_name, var_name, init_val, limits[0], limits[1])
-                print("DEBUG: created parameter", param, "with name", var_name, flush = True)
-                
-                # Import parameter into workspace to maintain ownership
-                self.workspace.Import(param, ROOT.RooCmdArg())
-                # Get the parameter back from workspace to ensure proper ownership
-                params[param_name] = self.workspace.obj(var_name)
+                    raise ValueError(f"Unrecognized resonant model '{model_name}' for parametric signal tails in region {self.config.chosen_fit_region.name}")
 
-                print(f"DEBUG: imported parameter {var_name} into workspace (is constant? {params[param_name].isConstant()})", flush = True)
-                
-            # Create double-sided Crystal Ball (typical resonant background shape)
-            full_model_name = f"{model_name}_resonant_bkg{self.category.label}_{self.era}"
-
-            if model_name == "jpsi":
-                mean_init = model_config["initial_params"].get("mean")
-                sigma_init = model_config["initial_params"].get("sigma")
-
-                mean_core_name = f"{model_name}_mean_core{self.category.label}_{self.era}"
-                sigma_core_name = f"{model_name}_sigma_core{self.category.label}_{self.era}"
-
-                mean_core = ROOT.RooRealVar(
-                    mean_core_name,
-                    mean_core_name,
-                    mean_init,
-                    mean_init * 0.95,
-                    mean_init * 1.05,
-                )
-                sigma_core = ROOT.RooRealVar(
-                    sigma_core_name,
-                    sigma_core_name,
-                    sigma_init,
-                    0.01,
-                    0.2,
-                )
-
-                self.workspace.Import(mean_core, ROOT.RooCmdArg())
-                self.workspace.Import(sigma_core, ROOT.RooCmdArg())
-                mean_core = self.workspace.obj(mean_core_name)
-                sigma_core = self.workspace.obj(sigma_core_name)
-
-                frac_name = f"{model_name}_core_frac{self.category.label}_{self.era}"
-                core_frac = ROOT.RooRealVar(frac_name, frac_name, 0.0, 0.0, 1.0) #try starting from ~0.5
-                self.workspace.Import(core_frac, ROOT.RooCmdArg())
-                core_frac = self.workspace.obj(frac_name)
-
-                cb_model = ROOT.RooCrystalBall(
-                    f"{model_name}_cb{self.category.label}_{self.era}",
-                    model_config["title"],
-                    self.mass_var,
-                    params["mean"], params["sigma"],
-                    params["alphaL"], params["nL"],
-                    params["alphaR"], params["nR"],
-                )
-
-                gauss_model = ROOT.RooGaussian(
-                    f"{model_name}_gauss{self.category.label}_{self.era}",
-                    model_config["title"],
-                    self.mass_var,
-                    mean_core,
-                    sigma_core,
-                )
-
-                self.workspace.Import(cb_model, ROOT.RooCmdArg())
-                self.workspace.Import(gauss_model, ROOT.RooCmdArg())
-
-                cb_model = self.workspace.obj(f"{model_name}_cb{self.category.label}_{self.era}")
-                gauss_model = self.workspace.obj(f"{model_name}_gauss{self.category.label}_{self.era}")
-
-                model = ROOT.RooAddPdf(
-                    full_model_name,
-                    model_config["title"],
-                    ROOT.RooArgList(cb_model, gauss_model),
-                    ROOT.RooArgList(core_frac),
-                )
+            # Mode 2: Original legacy floating resonant background (exact HEAD behavior)
             else:
-                model = ROOT.RooCrystalBall(
-                    full_model_name, model_config["title"],
-                    self.mass_var,
-                    params["mean"], params["sigma"],
-                    params["alphaL"], params["nL"],
-                    params["alphaR"], params["nR"]
-                )
-            
-            print("DEBUG: created floating model", model, flush = True)
-            
-            # Import model into workspace to maintain ownership
-            self.workspace.Import(model, ROOT.RooCmdArg())
-            # Get the model back from workspace to ensure proper ownership
-            models[model_name] = self.workspace.obj(full_model_name)
+                print(f"    Creating floating {model_name} resonant background for category {self.category.display_name}, region {self.config.chosen_fit_region}...", flush=True) #FIXME: remove flush
+                model_config = self.config.resonant_models.get(model_name)        
+                
+                # Create parameters and import them into workspace for ownership
+                params = {}
+                for param_name, init_val in model_config["initial_params"].items():
+                    var_name = f"{model_name}_{param_name}{self.category.label}_{self.era}"
+                    
+                    # Set reasonable limits based on parameter type
+                    if "mean" in param_name:
+                        # limits = (init_val * 0.95, init_val * 1.05)
+                        limits = (init_val * 0.98, init_val * 1.02)
+                    elif "sigma" in param_name:
+                        # limits = (0.01, 0.2)
+                        limits = (init_val * 0.1, init_val * 3) #0.5,2
+                        # limits = (init_val * 0.5, init_val * 2) #0.5,2
+                    elif param_name in ["alphaL", "alphaR"]:
+                        # limits = (0.1, 10)
+                        limits = (init_val * 0.5, init_val * 2)
+                        # limits = (init_val * 0.25, init_val * 8)
+                    elif param_name in ["nL", "nR"]:
+                        # limits = (3, 50)
+                        limits = (0.1, 50)
+                        # limits = (init_val * 0.5, init_val * 2)
+                    else:
+                        limits = (0.1, 10)
+                        # limits = (init_val * 0.5, init_val * 2)
+                        
+                    param = ROOT.RooRealVar(var_name, var_name, init_val, limits[0], limits[1])
+                    print("DEBUG: created parameter", param, "with name", var_name, flush = True)
+                    
+                    # Import parameter into workspace to maintain ownership
+                    self.workspace.Import(param, ROOT.RooCmdArg())
+                    # Get the parameter back from workspace to ensure proper ownership
+                    params[param_name] = self.workspace.obj(var_name)
+
+                    print(f"DEBUG: imported parameter {var_name} into workspace (is constant? {params[param_name].isConstant()})", flush = True)
+                    
+                # Create double-sided Crystal Ball (typical resonant background shape)
+                full_model_name = f"{model_name}_resonant_bkg{self.category.label}_{self.era}"
+
+                if model_name == "jpsi":
+                    mean_init = model_config["initial_params"].get("mean")
+                    sigma_init = model_config["initial_params"].get("sigma")
+
+                    mean_core_name = f"{model_name}_mean_core{self.category.label}_{self.era}"
+                    sigma_core_name = f"{model_name}_sigma_core{self.category.label}_{self.era}"
+
+                    mean_core = ROOT.RooRealVar(
+                        mean_core_name,
+                        mean_core_name,
+                        mean_init,
+                        mean_init * 0.95,
+                        mean_init * 1.05,
+                    )
+                    sigma_core = ROOT.RooRealVar(
+                        sigma_core_name,
+                        sigma_core_name,
+                        sigma_init,
+                        0.01,
+                        0.2,
+                    )
+
+                    self.workspace.Import(mean_core, ROOT.RooCmdArg())
+                    self.workspace.Import(sigma_core, ROOT.RooCmdArg())
+                    mean_core = self.workspace.obj(mean_core_name)
+                    sigma_core = self.workspace.obj(sigma_core_name)
+
+                    frac_name = f"{model_name}_core_frac{self.category.label}_{self.era}"
+                    core_frac = ROOT.RooRealVar(frac_name, frac_name, 0.0, 0.0, 1.0) #try starting from ~0.5
+                    self.workspace.Import(core_frac, ROOT.RooCmdArg())
+                    core_frac = self.workspace.obj(frac_name)
+
+                    cb_model = ROOT.RooCrystalBall(
+                        f"{model_name}_cb{self.category.label}_{self.era}",
+                        model_config["title"],
+                        self.mass_var,
+                        params["mean"], params["sigma"],
+                        params["alphaL"], params["nL"],
+                        params["alphaR"], params["nR"],
+                    )
+
+                    gauss_model = ROOT.RooGaussian(
+                        f"{model_name}_gauss{self.category.label}_{self.era}",
+                        model_config["title"],
+                        self.mass_var,
+                        mean_core,
+                        sigma_core,
+                    )
+
+                    self.workspace.Import(cb_model, ROOT.RooCmdArg())
+                    self.workspace.Import(gauss_model, ROOT.RooCmdArg())
+
+                    cb_model = self.workspace.obj(f"{model_name}_cb{self.category.label}_{self.era}")
+                    gauss_model = self.workspace.obj(f"{model_name}_gauss{self.category.label}_{self.era}")
+
+                    model = ROOT.RooAddPdf(
+                        full_model_name,
+                        model_config["title"],
+                        ROOT.RooArgList(cb_model, gauss_model),
+                        ROOT.RooArgList(core_frac),
+                    )
+                else:
+                    model = ROOT.RooCrystalBall(
+                        full_model_name, model_config["title"],
+                        self.mass_var,
+                        params["mean"], params["sigma"],
+                        params["alphaL"], params["nL"],
+                        params["alphaR"], params["nR"]
+                    )
+                
+                print("DEBUG: created floating model", model, flush = True)
+                
+                # Import model into workspace to maintain ownership
+                self.workspace.Import(model, ROOT.RooFit.RecycleConflictNodes())
+                # Get the model back from workspace to ensure proper ownership
+                models[model_name] = self.workspace.obj(full_model_name)
             
         print(f"DEBUG: Resonant models = {models}", flush = True)
         return models
@@ -775,6 +1084,51 @@ class BackgroundFitter:
         for norm_name in self.config.normalization_settings['background_components'].keys():
             print(f"  {norm_name}: {self.workspace.obj(f'{norm_name}{self.category.label}_{self.era}').getValV()}", flush = True)
 
+        # print("DEBUG: freezing resonant tails to hardcoded parameters (upsilon1s, 2s)")
+        # inits = {
+        #     "alphaL" : 0.52656,
+        #     "alphaR" : 1.0455,
+        #     "nL" : 1.67815,
+        #     "nR" : 3.26257,
+        # }
+        # for param in params:
+        #     p_name = param.GetName()
+        #     if any(res in p_name for res in ["upsilon1s", "upsilon2s"]):
+        #         for key in inits.keys():
+        #             if str(key) in p_name:
+        #                 param.setVal(inits[key])
+        #                 param.setConstant(True)
+        #                 print(f"  DEBUG: Freezing {p_name} to {inits[key]}", flush = True)
+
+        # inits = {
+        #     "upsilon2s" : {
+        #         "mean" : 9.9845,
+        #         "sigma" : 0.15535,
+        #         "alphaL" : 0.52418,
+        #         "nL" : 3.12494,
+        #         "alphaR" : 1.49874,
+        #         "nR" : 2.72809,
+        #     },
+        #     "upsilon1s" : {
+        #         "mean" : 9.48543,
+        #         "sigma" : 0.147434,
+        #         "alphaL" : 0.536237,
+        #         "nL" : 3.11791,
+        #         "alphaR" : 1.50238,
+        #         "nR" : 2.69645,
+        #     }
+        # }   
+
+        # for param in params:
+        #     p_name = param.GetName()
+        #     for res in inits.keys():
+        #         if res in p_name:
+        #             for key in inits[res].keys():
+        #                 if str(key) in p_name:
+        #                     param.setVal(inits[res][key])
+        #                     param.setConstant(True)
+        #                     print(f"  DEBUG: Freezing {p_name} to {inits[res][key]} (signal model)", flush = True)
+
         # Setup fit arguments dynamically for easy commenting/iteration
         fit_args = [
             ROOT.RooFit.Range(fit_region.name),
@@ -797,7 +1151,7 @@ class BackgroundFitter:
         # START: OPTIONAL GAUSSIAN CONSTRAINTS FOR RESONANT TAILS
         # =========================================================================
         # Set to False to quickly disable all constraints below
-        use_constraints = True
+        use_constraints = False
         
         constraint_pdfs = ROOT.RooArgSet()
         constraint_objects = [] # Prevents PyROOT garbage collector from deleting PDFs
@@ -806,7 +1160,7 @@ class BackgroundFitter:
             print("DEBUG: Building Gaussian constraints for resonant tail parameters", flush=True)
             for res_name, res_model in self.resonant_backgrounds.items():
                 
-                if not any(res in res_name for res in ["upsilon1s", "upsilon2s", "omega", "phi"]):
+                if not any(res in res_name for res in ["upsilon1s", "upsilon2s", "omega", "phi", "jpsi"]):
                     continue  # Only apply constraints to Upsilon1S/2S and omega, phi
 
                 res_params = res_model.getParameters(self.data)
@@ -826,7 +1180,7 @@ class BackgroundFitter:
                         
                         # 2. Define the sigma (pull strength). Tune these as needed!
                         if "alpha" in p_name:
-                            sigma_val = 0.1  # Absolute width for alpha
+                            sigma_val = 0.1 # Absolute width for alpha
                         else:
                             sigma_val = 1.0  # Absolute width for n
                             
@@ -1007,7 +1361,7 @@ class BackgroundFitter:
             best_coarse_snapshot = None
             best_coarse_fit_status = -999
             
-            CHI2_THRESHOLD = 1.15
+            CHI2_THRESHOLD = 1.3 #was 1.15
             ROUNDS_INCREMENT = 15
             n_trials = ROUNDS_INCREMENT # Number of random starts
             n_trial_rounds = 10
@@ -1027,7 +1381,7 @@ class BackgroundFitter:
                 # 1. Randomize non-resonant shape parameters across their allowed bounds
                 for param in nonres_params:
                     # Do not wildly randomize the overall normalizations (ndy, njpsi) 
-                    if any(norm in param.GetName() for norm in ["ndy", "njpsi", "npsi2s", "nphi", "nomega", "nupsilon1s"]):
+                    if any(norm in param.GetName() for norm in ["ndy", "njpsi", "npsi2s", "nphi", "nomega", "nupsilon1s", "nupsilon2s"]):
                         continue
 
                     # update seed -- otherwise same perturbation across all trials
@@ -1038,7 +1392,7 @@ class BackgroundFitter:
 
                 for param in res_params:
                     # Do not wildly randomize the overall normalizations (ndy, njpsi) 
-                    if any(norm in param.GetName() for norm in ["ndy", "njpsi", "npsi2s", "nphi", "nomega", "nupsilon1s"]):
+                    if any(norm in param.GetName() for norm in ["ndy", "njpsi", "npsi2s", "nphi", "nomega", "nupsilon1s", "nupsilon2s"]):
                         continue
 
                     rand_val = pars_init[param.GetName()] * (1 + random.uniform(-0.1, 0.1))  # Randomize within ±30% of current value
@@ -1132,11 +1486,6 @@ class BackgroundFitter:
         # END: ITERATIVE FIT
         # =========================================================================
         
-        # ##### REMOVE ME #######
-        # fit_result_obj = self.combined_model.fitTo(self.data, *fit_args)
-        # print("DEBUG: Final fit result:", flush=True)
-        # fit_result_obj.Print()
-
         # Store results
         result = FitResult("full_bkg_model", fit_region.name)
         result.fit_status = int(best_coarse_fit_status) if not use_iterative_fit else int(fit_result_obj.status())
@@ -1198,6 +1547,8 @@ class BackgroundFitter:
         def apply_post_fit_constraints(model, data, is_individual, freeze=False):
             """Helper to constrain parameters post-fit to prevent code duplication."""
             for param in model.getParameters(data):
+                if "mean" in param.GetName() or "sigma" in param.GetName():
+                    continue  # only freeze tail parameters
                 if freeze:
                     param.setConstant(True)
                     print(f"  Frozen parameter: {param.GetName()} = {param.getValV():.5f}")
@@ -1280,7 +1631,9 @@ class BackgroundFitter:
                 result.add_parameter(param.GetName(), param, prefit_values.get(param.GetName()))
                 
             for model in models:
-                if "jpsi" in model.GetName() or "psi2s" in model.GetName() or "phi" in model.GetName() or "omega" in model.GetName() or "upsilon1s" in model.GetName() or "upsilon2s" in model.GetName():
+                # if "jpsi" in model.GetName() or "psi2s" in model.GetName() or "phi" in model.GetName() or "omega" in model.GetName() or "upsilon1s" in model.GetName() or "upsilon2s" in model.GetName():
+                #     continue
+                if "jpsi" in model.GetName() or "psi2s" in model.GetName() or "phi" in model.GetName() or "omega" in model.GetName():
                     continue
                 # CURRENT IMPLEMENTATION: Just freeze all resonant params (can change limits, add soft constraint, etc)
                 apply_post_fit_constraints(model, resonant_data, is_individual=False, freeze=True)
@@ -1299,10 +1652,9 @@ class BackgroundFitter:
         
         # Calculate integrals for each component
         components = {
-            "jpsi_bkg": self.resonant_backgrounds.get("jpsi"),
-            "psi2s_bkg": self.resonant_backgrounds.get("psi2s"),
-            "nonresonant_bkg": self.get_chosen_background_function()
+            f"{m}_bkg": model for m, model in self.resonant_backgrounds.items()
         }
+        components["nonresonant_bkg"] = self.get_chosen_background_function()
         
         for name, component in components.items():
             if component:

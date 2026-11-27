@@ -77,7 +77,8 @@ class DatasetCreator:
             self.filepath = fit_region.background_resonant_data
         else:
             # self.filepath = f'/eos/home-n/npalmeri/www/DiElectron/PS_reweighting/nanov15/per_subera/260717/data_minbias_allCorrections/zsnap/era{era}/base_7_full'
-            self.filepath = f'/eos/home-n/npalmeri/www/DiElectron/PS_reweighting/nanov15/per_subera/260728/data_minbias_allCorrections/zsnap/era{era}/base_7_full'
+            # self.filepath = f'/eos/home-n/npalmeri/www/DiElectron/PS_reweighting/nanov15/per_subera/260728/data_minbias_allCorrections/zsnap/era{era}/base_7_full'
+            self.filepath = f'/eos/home-n/npalmeri/www/DiElectron/PS_reweighting/nanov15/per_subera/261021/data_minbias_allCorrections/zsnap/era{era}/base_7_full'
             # suffix = "base_7_full/"
             # self.filepath = os.path.join(self.filepath, suffix)
 
@@ -200,6 +201,9 @@ class DatasetCreator:
         else:
             print(f"  No fit region specified, using full range from signal workspace")
         
+        nbins = getattr(self.fit_region, 'nbins', 450) if self.fit_region else 450
+        m.setBins(nbins)
+
         # Import to workspace (single shared variable)
         self.workspace.Import(m, ROOT.RooCmdArg())
         mass_var_final = self.workspace.var("mass")
@@ -251,6 +255,7 @@ class DatasetCreator:
         category_events_minbias = {cat: 0 for cat in self.category_names} if self.use_data else None
 
         # FIX: event duplication issue in early CMGRDF runs. Now fixed, but disambiguation kept for retrocompatibility.
+        seen_events = set()
         seen_mass_values = set()
 
         # 2. Loop over the mapped paths
@@ -326,12 +331,21 @@ class DatasetCreator:
                     for branch in tree.GetListOfBranches():
                         print(f"  {branch.GetName()}", flush=True)
 
+                    has_event_info = bool(tree.GetBranch("run")) and bool(tree.GetBranch("luminosityBlock")) and bool(tree.GetBranch("event"))
+
                     # Process entries
                     file_events = {cat: 0 for cat in self.category_names}
                     mass_branch = "DiElectron_fitted_mass_corrected" if self.corrected else "DiElectron_fitted_mass"
 
                     for i in range(tree.GetEntries()):
                         tree.GetEntry(i)
+
+                        # Deduplicate only collision data events (MC cannot have duplicate events)
+                        if is_data_file and has_event_info:
+                            event_key = (int(tree.run), int(tree.luminosityBlock), int(tree.event))
+                            if event_key in seen_events:
+                                continue
+                            seen_events.add(event_key)
 
                         # Calculate weight
                         weight = tree.weight * self.lumi_rescale * self.weight_multiplier
@@ -355,10 +369,11 @@ class DatasetCreator:
                             
                             # Add to appropriate datasets using shared mass variable
                             for category_name in event_categories:
-                                mass_key = (is_data_file, mass_val)
-                                if mass_key in seen_mass_values:
-                                    continue
-                                seen_mass_values.add(mass_key)
+                                if is_data_file and not has_event_info:
+                                    mass_key = mass_val
+                                    if mass_key in seen_mass_values:
+                                        continue
+                                    seen_mass_values.add(mass_key)
                                 mass_var.setVal(mass_val)
                                 if self.fit_region:
                                     if mass_val < self.fit_region.range[0] or mass_val > self.fit_region.range[1]:
@@ -510,7 +525,11 @@ class DatasetCreator:
         eff_results = get_all_efficiency_functions(use_old=False, era=self.era, folder_tag=signal_folder_tag)
         xsec_result = get_xsec_function(use_old=False, era=self.era, folder_tag=signal_folder_tag)
         acceptance_result = get_acceptance_function(era=self.era, folder_tag=signal_folder_tag)
-        
+
+        # eff_results = get_all_efficiency_functions(use_old=False, era=self.era, folder_tag="260807")
+        # xsec_result = get_xsec_function(use_old=False, era=self.era, folder_tag="260807")
+        # acceptance_result = get_acceptance_function(era=self.era, folder_tag="260807")
+
         # Dynamically determine available variations and create mapping
         # Map: variation_key -> (workspace_suffix, descriptive_name)
         available_keys = list(eff_results.keys())

@@ -14,18 +14,36 @@ from typing import Iterable, Optional
 
 DEFAULT_FOLDER_TAG = "260828"
 # ALL_ERAS = ["2022", "2022EE", "2023", "2023BPix"]
-ALL_ERAS = ["2023BPix"]
+ALL_ERAS = ["2023"]
+
+LUMI_BY_ERA = {
+    "2022": 7.73,
+    "2022EE": 26.62,
+    "2023": 14.54,
+    "2023BPix": 9.68,
+    "allYears": 58.6,
+}
 
 FOLDER_TEMPLATE_RAW = "/eos/home-n/npalmeri/DiEleAnalyzer/Xee_fits/sensitivity_scan/cards/{folder_tag}/cards_{region}_data_envelope_allCorrections_binned/ee/{mass}"
 PLOT_DIR_BASE_TEMPLATE = "/eos/home-n/npalmeri/www/DiElectron/sensitivity/{folder_tag}/fitDiagnostics_grid_data_envelope_allCorrections_binned/mu0/nll_scans"
 
 POINTS = {
     "allYears" : [
-        ### OBSERVED, UNBLINDED
+        # ### OBSERVED, UNBLINDED
         # ("region0", "1.2", (-20, 5)),
-        ("region0", "2.1", (-5, 10)),
-        # ("region0", "2.0", (-20, 20)),
-        # ("region1", "3.3", (-0.4, 0.1)), #(-1,1)
+        # ("region0", "2.1", (-10, 0)),
+        # ("region1", "3.3", (-0.4, 0.1)),
+        # ("region1", "4.8", (-0.05, 0.36)),
+        # ("region1", "5.8", (-0.1, 0.6)),
+        # ("region2", "7.1", (0.001, 0.15)),
+        # ("region2", "9.1", (-0.1, 10)),
+        # ("region2", "9.8", (-10, 2)),
+
+        # observed, unblinded, post-fix
+        # ("region0", "1.2", (-20, 5)),
+        ("region0", "2.1", (-4,4)),
+        # ("region1", "3.3", (-0.5, 0.5)),
+        # ("region1", "3.4", (0, 0.5)),
         # ("region1", "4.8", (-0.05, 0.36)),
         # ("region1", "5.8", (-0.1, 0.6)),
         # ("region2", "7.1", (0.001, 0.15)),
@@ -33,20 +51,28 @@ POINTS = {
         # ("region2", "9.8", (-10, 2)),
     ],
     "2022" : [
-        ("region0", "1.2", (-50, 10)),
-        ("region0", "2.1", (-15, 10)),
-        ("region1", "3.3", (-1,1)),
-        ("region1", "4.8", (-1,1)),
-        ("region1", "5.8", (-1,1)),
-        ("region2", "7.1", (-1,1)),
-        ("region2", "9.1", (-10,10)),
-        ("region2", "9.8", (-10,10)),
+        # ("region0", "1.2", (-50, 10)),
+        # ("region0", "2.1", (-15, 10)),
+
+        ("region0", "1.2", (-20, 5)),
+        ("region0", "2.1", (-4,4)),
+
+        # ("region1", "3.3", (-1,1)),
+        # ("region1", "4.8", (-1,1)),
+        # ("region1", "5.8", (-1,1)),
+        # ("region2", "7.1", (-1,1)),
+        # ("region2", "9.1", (-10,10)),
+        # ("region2", "9.8", (-10,10)),
     ],
     "2022EE" : [
         # ("region0", "1.2", (-50, 10)),
         # ("region0", "2.1", (-15, 10)),
-        ("region0", "1.9", (-20, 20)),
-        ("region0", "2.0", (-20, 20)),
+
+        ("region0", "1.2", (-20, 5)),
+        ("region0", "2.1", (-4,4)),
+
+        # ("region0", "1.9", (-20, 20)),
+        # ("region0", "2.0", (-20, 20)),
         # ("region1", "3.3", (-1,1)),
         # ("region1", "4.8", (-1,1)),
         # ("region1", "5.8", (-1,1)),
@@ -55,24 +81,36 @@ POINTS = {
         # ("region2", "9.8", (-10,10)),
     ],
     "2023" : [
-        ("region0", "1.2", (-50, 30)),
-        ("region0", "2.1", (-14, 4)),
-        ("region1", "3.3", (-1,1)),
-        ("region1", "4.8", (-1,1)),
-        ("region1", "5.8", (-1,1)),
-        ("region2", "7.1", (-1,1)),
-        ("region2", "9.1", (-10,10)),
-        ("region2", "9.8", (-20,7)),
+        # ("region0", "1.2", (-50, 30)),
+        # ("region0", "2.1", (-14, 4)),
+
+        ("region0", "1.2", (-20, 5)),
+        ("region0", "2.1", (-4,4)),
+
+        # ("region1", "3.3", (-1,1)),
+        # ("region1", "4.8", (-1,1)),
+        # ("region1", "5.8", (-1,1)),
+        # ("region2", "7.1", (-1,1)),
+        # ("region2", "9.1", (-10,10)),
+        # ("region2", "9.8", (-20,7)),
+
+        # ### REGION 0 + 1 test
+        # ("region0", "2.0", (-15, 15)),
+        # ("region1", "2.0", (-15, 15)),
     ],
     "2023BPix" : [
-        ("region0", "1.2", (-50, 30)),
-        ("region0", "2.1", (-14, 4)),
-        ("region1", "3.3", (-1,1)),
-        ("region1", "4.8", (-1,1)),
-        ("region1", "5.8", (-1,1)),
-        ("region2", "7.1", (-1,1)),
-        ("region2", "9.1", (-10,10)),
-        ("region2", "9.8", (-20,7)),
+        # ("region0", "1.2", (-50, 30)),
+        # ("region0", "2.1", (-14, 4)),
+
+        ("region0", "1.2", (-20, 5)),
+        ("region0", "2.1", (-4,4)),
+
+        # ("region1", "3.3", (-1,1)),
+        # ("region1", "4.8", (-1,1)),
+        # ("region1", "5.8", (-1,1)),
+        # ("region2", "7.1", (-1,1)),
+        # ("region2", "9.1", (-10,10)),
+        # ("region2", "9.8", (-20,7)),
     ],
 }
 
@@ -183,7 +221,7 @@ def write_log_with_tail(path, text, max_bytes=LOG_MAX_BYTES):
         f.write(trimmed)
 
 
-# eras = ALL_ERAS
+eras = ALL_ERAS
 
 # # 1. Parameter ranges [0, 10] separated by colons
 # param_ranges = ":".join(
@@ -208,6 +246,24 @@ def write_log_with_tail(path, text, max_bytes=LOG_MAX_BYTES):
 # )
 
 
+# 2. Initial values (low orders = 0.001, higher orders = 0)
+set_params = ",".join(
+    [f"t{i}_{era}_envelope=0.001" for i in range(2) for era in eras]
+    + [f"t{i}_{era}_envelope=0" for i in range(2, 15) for era in eras]
+    + [f"a{i}_{era}_envelope=0.001" for i in range(3) for era in eras]
+    + [f"a{i}_{era}_envelope=0" for i in range(3, 15) for era in eras]
+    # + [f"CMS_scale_e=3"]
+    # + [f"CMS_EXO25020_bkgEnvelopeIdx_{era}=1" for era in eras]
+)
+
+# 3. Freeze higher orders
+freeze_params = ",".join(
+    [f"t{i}_{era}_envelope" for i in range(2, 15) for era in eras]
+    + [f"a{i}_{era}_envelope" for i in range(3, 15) for era in eras]
+    # + [f"CMS_scale_e"]
+    # + [f"CMS_EXO25020_bkgEnvelopeIdx_{era}" for era in eras]
+)
+
 def build_common_args(rmin, rmax, input_root="Xee_ee_4_allYears.root") -> list[str]:
     return [
         "combine",
@@ -216,12 +272,16 @@ def build_common_args(rmin, rmax, input_root="Xee_ee_4_allYears.root") -> list[s
         "--algo", "grid",
         "--rMin", f"{rmin}",
         "--rMax", f"{rmax}",
-        "--points", "50",
+        "--points", "120",
         "--cminDefaultMinimizerStrategy", "0",
         # "--robustFit", "1",
-        "--X-rtd", "MINIMIZER_freezeDisassociatedParams",
+        # "--X-rtd", "MINIMIZER_freezeDisassociatedParams",
+        "--cminDefaultMinimizerTolerance", "0.0001",
+        # "--cminRunAllDiscreteCombinations",
+
         # "--setParameters", set_params,
         # "--freezeParameters", freeze_params,
+
         "--saveNLL",
         # "--saveToys", #NOTE: good for tests, doesn't work for plot1DScan.py (expects no toys?)
         "-v", "0",
@@ -239,6 +299,10 @@ def run_point(
     envelope_scan: bool = False,
     breakdown: bool = False,
     era: Optional[str] = None,
+    tag: Optional[str] = None,
+    freeze_all_syst: bool = False,
+    freeze_bkg_idx: Optional[int] = None,
+    plot_only: bool = False,
 ) -> tuple[bool, str]:
 
     t_start_point = time.perf_counter()
@@ -246,6 +310,10 @@ def run_point(
 
     if not os.path.isdir(folder):
         return False, f"Folder does not exist: {folder}"
+
+    scripts_dir = os.path.dirname(os.path.abspath(__file__))
+    local_plot1d = os.path.join(scripts_dir, "utilities", "plot1DScan.py")
+    local_plot_nll = os.path.join(scripts_dir, "utilities", "plot_nll_scan.py")
 
     eras_to_use = [era] if era else ALL_ERAS
     input_root_file = f"Xee_ee_4_{era}.root" if era else "Xee_ee_4_allYears.root"
@@ -256,9 +324,16 @@ def run_point(
     envelope_freeze_params = ",".join([f"CMS_EXO25020_bkgEnvelopeIdx_{year}" for year in eras_to_use])
 
     era_tag_suffix = f"_{era}" if era else ""
-    log_name = f"nll_scan_{region}_M{mass}{era_tag_suffix}.log"
+    tag_str = f"_{tag}" if tag else ""
+    log_name = f"nll_scan_{region}_M{mass}{era_tag_suffix}{tag_str}.log"
     log_path = os.path.join(plot_dir, log_name)
     sections: list[str] = []
+
+    # Determine luminosity label for plotting
+    if era and era in LUMI_BY_ERA and era != "allYears":
+        lumi_label = f"{LUMI_BY_ERA[era]:.2f} fb^{{-1}} (13.6 TeV)"
+    else:
+        lumi_label = "58.6 fb^{-1} (13.6 TeV)"
 
     def capture_and_buffer(cmd: list[str], cwd: str, timeout: Optional[int] = 600) -> None:
         start_dt = datetime.datetime.now()
@@ -310,25 +385,26 @@ def run_point(
         if asimov_mode is None:
             # Observed mode
             scan_input_root = input_root_file
-            n_scan_tag = f".nll_scan_sb{era_tag_suffix}"
+            n_scan_tag = f".nll_scan_sb{era_tag_suffix}{tag_str}"
             scan_extra_args = []
-            plot_out_name = f"nll_scan_SB_{region}_M{mass}{era_tag_suffix}"
+            plot_out_name = f"nll_scan_SB_{region}_M{mass}{era_tag_suffix}{tag_str}"
 
         elif asimov_mode == "bonly":
             # PRE-STEP: run B-only fit to generate B+injected signal Asimov (but from B-only best fit params)
             bonly_tag = f".bonly_postfit{era_tag_suffix}"
-            capture_and_buffer([
-                "combine", "-M", "MultiDimFit", input_root_file,
-                "--saveWorkspace", "-n", bonly_tag,
-                "--cminDefaultMinimizerStrategy", "0",
-                # "--robustFit", "1",
-                # "--setParameters", f"r=0,{envelope_set_params}",
-                # "--freezeParameters", f"r,{envelope_freeze_params}",
-                "--setParameters", f"r=0",
-                "--freezeParameters", f"r",
-                "--keepFailures",
-                "-v", "0",
-            ], cwd=folder)
+            if not plot_only:
+                capture_and_buffer([
+                    "combine", "-M", "MultiDimFit", input_root_file,
+                    "--saveWorkspace", "-n", bonly_tag,
+                    "--cminDefaultMinimizerStrategy", "0",
+                    # "--robustFit", "1",
+                    # "--setParameters", f"r=0,{envelope_set_params}",
+                    # "--freezeParameters", f"r,{envelope_freeze_params}",
+                    "--setParameters", f"r=0",
+                    "--freezeParameters", f"r",
+                    "--keepFailures",
+                    "-v", "0",
+                ], cwd=folder)
 
             scan_input_root = f"higgsCombine{bonly_tag}.MultiDimFit.mH120.root"
             scan_extra_args = [
@@ -349,17 +425,18 @@ def run_point(
         elif asimov_mode == "sb":
             # Pre-step: Run S+B fit to generate snapshot
             sb_tag = f".sb_postfit{era_tag_suffix}"
-            capture_and_buffer([
-                "combine", "-M", "MultiDimFit", input_root_file,
-                "--saveWorkspace", "-n", sb_tag,
-                "--cminDefaultMinimizerStrategy", "0", 
-                # "--robustFit", "1",
-                "--rMin", f"{r_range[0]}", "--rMax", f"{r_range[1]}",
-                # "--setParameters", envelope_set_params,
-                # "--freezeParameters", envelope_freeze_params,
-                "--keepFailures",
-                "-v", "0",
-            ], cwd=folder)
+            if not plot_only:
+                capture_and_buffer([
+                    "combine", "-M", "MultiDimFit", input_root_file,
+                    "--saveWorkspace", "-n", sb_tag,
+                    "--cminDefaultMinimizerStrategy", "0", 
+                    # "--robustFit", "1",
+                    "--rMin", f"{r_range[0]}", "--rMax", f"{r_range[1]}",
+                    # "--setParameters", envelope_set_params,
+                    # "--freezeParameters", envelope_freeze_params,
+                    "--keepFailures",
+                    "-v", "0",
+                ], cwd=folder)
 
             scan_input_root = f"higgsCombine{sb_tag}.MultiDimFit.mH120.root"
             scan_extra_args = [
@@ -394,49 +471,51 @@ def run_point(
 
             # 1. Nominal scan with floating envelope (no background index frozen)
             n_scan_floating = f".nll_scan_bkgEnvelope{tag_opt}"
-            capture_and_buffer(
-                base_args + scan_extra_args 
-                + ["-n", n_scan_floating] 
-                + ["--X-rtd", "REMOVE_CONSTANT_ZERO_POINT=1"]
-                + ["--X-rtd", "MINIMIZER_freezeDisassociatedParams"]
-                + ["--cminRunAllDiscreteCombinations"]
-                + ["--setParameters", ",".join([f"CMS_EXO25020_bkgEnvelopeIdx_{year}=1" for year in eras_to_use])], # just for init
-                cwd=folder,
-            )
-
             # 2. Fit with bkg index frozen to 0 (Bernstein)
             set_params_idx0 = ",".join([f"CMS_EXO25020_bkgEnvelopeIdx_{year}=0" for year in eras_to_use])
             freeze_params_idx0 = ",".join([f"CMS_EXO25020_bkgEnvelopeIdx_{year}" for year in eras_to_use])
             n_scan_idx0 = f".nll_scan_bkgEnvelope_idx0{tag_opt}"
-            capture_and_buffer(
-                base_args
-                + scan_extra_args
-                + [
-                    "--setParameters", set_params_idx0,
-                    "--freezeParameters", freeze_params_idx0,
-                    "--X-rtd", "REMOVE_CONSTANT_ZERO_POINT=1",
-                    "--X-rtd", "MINIMIZER_freezeDisassociatedParams",
-                    "-n", n_scan_idx0,
-                ],
-                cwd=folder,
-            )
-
             # 3. Fit with bkg index frozen to 1 (Chebyshev)
             set_params_idx1 = ",".join([f"CMS_EXO25020_bkgEnvelopeIdx_{year}=1" for year in eras_to_use])
             freeze_params_idx1 = ",".join([f"CMS_EXO25020_bkgEnvelopeIdx_{year}" for year in eras_to_use])
             n_scan_idx1 = f".nll_scan_bkgEnvelope_idx1{tag_opt}"
-            capture_and_buffer(
-                base_args
-                + scan_extra_args
-                + [
-                    "--setParameters", set_params_idx1,
-                    "--freezeParameters", freeze_params_idx1,
-                    "--X-rtd", "REMOVE_CONSTANT_ZERO_POINT=1",
-                    "--X-rtd", "MINIMIZER_freezeDisassociatedParams",
-                    "-n", n_scan_idx1,
-                ],
-                cwd=folder,
-            )
+
+            if not plot_only:
+                capture_and_buffer(
+                    base_args + scan_extra_args 
+                    + ["-n", n_scan_floating] 
+                    + ["--X-rtd", "REMOVE_CONSTANT_ZERO_POINT=1"]
+                    # + ["--X-rtd", "MINIMIZER_freezeDisassociatedParams"]
+                    # + ["--cminRunAllDiscreteCombinations"]
+                    + ["--setParameters", ",".join([f"CMS_EXO25020_bkgEnvelopeIdx_{year}=1" for year in eras_to_use])], # just for init
+                    cwd=folder,
+                )
+
+                capture_and_buffer(
+                    base_args
+                    + scan_extra_args
+                    + [
+                        "--setParameters", set_params_idx0,
+                        "--freezeParameters", freeze_params_idx0,
+                        "--X-rtd", "REMOVE_CONSTANT_ZERO_POINT=1",
+                        # "--X-rtd", "MINIMIZER_freezeDisassociatedParams",
+                        "-n", n_scan_idx0,
+                    ],
+                    cwd=folder,
+                )
+
+                capture_and_buffer(
+                    base_args
+                    + scan_extra_args
+                    + [
+                        "--setParameters", set_params_idx1,
+                        "--freezeParameters", freeze_params_idx1,
+                        "--X-rtd", "REMOVE_CONSTANT_ZERO_POINT=1",
+                        # "--X-rtd", "MINIMIZER_freezeDisassociatedParams",
+                        "-n", n_scan_idx1,
+                    ],
+                    cwd=folder,
+                )
 
             # Output plot name
             plot_out_name = f"{plot_out_name}_envelopeComparison"
@@ -446,70 +525,89 @@ def run_point(
             # Call custom plot_nll_scan.py script (without --deltaNLL to preserve envelope constant offsets)
             plot_cmd = [
                 "python3",
-                f"{os.getcwd()}/scripts/utilities/plot_nll_scan.py",
+                local_plot_nll,
                 "-o", f"{plot_out_name}.png",
                 "--title", plot_title,
+                "--lumi-label", lumi_label,
             ]
+            if era:
+                plot_cmd.extend(["--era", era])
             if tag_suffix:
                 plot_cmd.extend(["--tag", tag_suffix])
+            # if str(mass) == "2.1":
+            #     plot_cmd.extend(["--x-min", "-10", "--x-max", "0"])
 
             capture_and_buffer(plot_cmd, cwd=folder)
 
         else:
-            # Default single scan (Total uncertainty: Stat + Syst)
-            capture_and_buffer(
-                base_args
-                + scan_extra_args
-                + [
-                    # "--setParameters",
-                    # envelope_set_params,
-                    # "--freezeParameters",
-                    # envelope_freeze_params,
-                    ### TEST: freeze scale systematic to verify shift in best-fit r value is due to that
-                    # "--freezeParameters",
-                    # "CMS_scale_e",
-                    "-n", n_scan_tag,
-                ],
-                cwd=folder,
-            )
+            # Default single scan (Total uncertainty: Stat + Syst, or customized with freeze flags)
+            extra_fit_args = []
+            set_p = []
+            freeze_p = []
+
+            if freeze_all_syst:
+                freeze_p.append("allConstrainedNuisances")
+
+            if freeze_bkg_idx is not None:
+                for y in eras_to_use:
+                    set_p.append(f"CMS_EXO25020_bkgEnvelopeIdx_{y}={freeze_bkg_idx}")
+                    freeze_p.append(f"CMS_EXO25020_bkgEnvelopeIdx_{y}")
+
+            if set_p:
+                extra_fit_args.extend(["--setParameters", ",".join(set_p)])
+            if freeze_p:
+                extra_fit_args.extend(["--freezeParameters", ",".join(freeze_p)])
+
+            if not plot_only:
+                capture_and_buffer(
+                    base_args
+                    + scan_extra_args
+                    + extra_fit_args
+                    + [
+                        "-n", n_scan_tag,
+                    ],
+                    cwd=folder,
+                )
             scan_root_file = f"higgsCombine{n_scan_tag}.MultiDimFit.mH120.root"
 
             if breakdown:
                 # Run second scan freezing allConstrainedNuisances (Stat-only)
                 n_scan_tag_stat = f"{n_scan_tag}_freezeSysts"
                 freeze_params_stat = f"allConstrainedNuisances"
-                capture_and_buffer(
-                    base_args
-                    + scan_extra_args
-                    + [
-                        # "--setParameters",
-                        # envelope_set_params,
-                        "--freezeParameters",
-                        freeze_params_stat,
-                        "-n", n_scan_tag_stat,
-                    ],
-                    cwd=folder,
-                )
+                if not plot_only:
+                    capture_and_buffer(
+                        base_args
+                        + scan_extra_args
+                        + [
+                            "--freezeParameters",
+                            freeze_params_stat,
+                            "-n", n_scan_tag_stat,
+                        ],
+                        cwd=folder,
+                    )
                 stat_root_file = f"higgsCombine{n_scan_tag_stat}.MultiDimFit.mH120.root"
                 plot_out_name = f"{plot_out_name}_breakdown"
 
                 # Overlapped plot using plot1DScan.py native overlay
                 capture_and_buffer(
                     [
-                        "plot1DScan.py", scan_root_file,
+                        "python3", local_plot1d, scan_root_file,
                         "--others", f"{stat_root_file}:Stat:2",
                         "-o", plot_out_name,
+                        "--lumi-label", lumi_label,
                     ],
                     cwd=folder,
                 )
             else:
                 capture_and_buffer(
                     [
-                        "plot1DScan.py", scan_root_file,
+                        "python3", local_plot1d, scan_root_file,
                         "-o", plot_out_name,
+                        "--lumi-label", lumi_label,
                     ],
                     cwd=folder,
                 )
+
 
         # Move generated plots to target plot_dir
         src_png = os.path.join(folder, f"{plot_out_name}.png")
@@ -553,6 +651,7 @@ def main():
     )
     parser.add_argument(
         "--envelope-scan",
+        "--envelope",
         action="store_true",
         help="Perform envelope comparison scan (floating envelope vs. idx 0 vs. idx 1) and plot together",
     )
@@ -575,7 +674,37 @@ def main():
         default=None,
         help="Number of parallel workers across mass points",
     )
+    parser.add_argument(
+        "--tag",
+        type=str,
+        default=None,
+        help="Custom tag for output filenames (e.g. freezeSysts, bernstein, chebyshev)",
+    )
+    parser.add_argument(
+        "--freeze-all-syst",
+        action="store_true",
+        help="Freeze allConstrainedNuisances in the scan",
+    )
+    parser.add_argument(
+        "--freeze-bkg-idx",
+        type=int,
+        choices=[0, 1],
+        default=None,
+        help="Freeze background envelope index (0=Bernstein, 1=Chebyshev)",
+    )
+    parser.add_argument(
+        "--plot-only",
+        "--plot_only",
+        action="store_true",
+        help="Only generate plots from existing fit root files",
+    )
     args = parser.parse_args()
+
+    if args.freeze_all_syst and not args.tag:
+        args.tag = "freezeSysts"
+    elif args.freeze_bkg_idx is not None and not args.tag:
+        idx_names = {0: "bernstein", 1: "chebyshev"}
+        args.tag = idx_names.get(args.freeze_bkg_idx, f"bkgIdx{args.freeze_bkg_idx}")
 
     # Determine list of eras to run over
     if args.by_era is not None:
@@ -622,6 +751,10 @@ def main():
             mode_label += " [Envelope Comparison Scan]"
         if args.breakdown:
             mode_label += " [Uncertainty Breakdown]"
+        if args.tag:
+            mode_label += f" [Tag={args.tag}]"
+        if args.plot_only:
+            mode_label += " [Plot Only]"
         if era is not None:
             mode_label += f" [Era={era}]"
 
@@ -651,9 +784,14 @@ def main():
                     args.envelope_scan,
                     args.breakdown,
                     era,
+                    args.tag,
+                    args.freeze_all_syst,
+                    args.freeze_bkg_idx,
+                    args.plot_only,
                 ): (region, mass)
                 for region, mass, r_range in points
             }
+
             for future in as_completed(futures):
                 region, mass = futures[future]
                 try:

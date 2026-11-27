@@ -11,14 +11,19 @@ from typing import Optional
 DEFAULT_FOLDER_TAG = "260828"
 ALL_ERAS = ["2022", "2022EE", "2023", "2023BPix"]
 
-OUTFOLDER_TEMPLATE = "/eos/home-n/npalmeri/www/DiElectron/sensitivity/{folder_tag}/fitDiagnostics_grid_data_envelope_allCorrections_binned/mu0/impacts"
+OUTFOLDER_TEMPLATE = "/eos/home-n/npalmeri/www/DiElectron/sensitivity/{folder_tag}/fitDiagnostics_grid_data_envelope_allCorrections_binned/mu0/impacts/unconstPullAsym_pulls"
 FOLDER_TEMPLATE_RAW = "/eos/home-n/npalmeri/DiEleAnalyzer/Xee_fits/sensitivity_scan/cards/{folder_tag}/cards_{region}_data_envelope_allCorrections_binned/ee/{mass}"
 
 POINTS = [
     ## OBSERVED RANGES (10%)
-    ("region0", "1.2", (-50, 10)),
+    # ("region0", "1.2", (-50, 10)),
     # ("region0", "2.1", (-50, 10)),
+
+    # ("region0", "1.2", (-20, 5)),
+    # ("region0", "2.1", (-4, 4)),
+
     # ("region1", "3.3", (-10, 10)),
+    # ("region1", "3.4", (-10, 10)),
     # ("region1", "4.8", (-10, 10)),
     # ("region1", "5.8", (-10, 10)),
     # ("region2", "7.1", (-10, 10)),
@@ -52,6 +57,15 @@ POINTS = [
     # ("region1", "4.8", (-10, 50)),
     # ("region2", "5.8", (-10, 50)),
     # ("region2", "7.5", (-10, 50)),
+    ### SLIDING WINDOW POINTS
+    ("region0", "0.4", (-50,50)),
+    # ("region0", "1.3", (-80,20)),
+    # ("region0", "1.9", (-10,10)),
+    # ("region1", "2.6", (-2,2)),
+    # ("region1", "4.8", (-0.8,0.8)),
+    # ("region1", "5.8", (-0.2,0.4)),
+    # ("region2", "7.1", (-0.1,0.2)),
+    # ("region2", "8.4", (-2,1)),
 ]
 
 def get_nuisances_and_extra_args(eras_to_use: list[str]) -> tuple[str, list[str]]:
@@ -177,6 +191,8 @@ def run_impact_point(
         "--parallel", "20",
         "--cminDefaultMinimizerTolerance", "0.0001",  # needed for Asimov; variations are too small
         "--X-rtd", "MINIMIZER_freezeDisassociatedParams=1",
+        "--cminRunAllDiscreteCombinations",
+
         # # running on Asimov (post-fit, B-only)
         # "--toysFrequentist",
         # "-t", "-1",
@@ -209,7 +225,9 @@ def run_impact_point(
     for _name, extra_args in steps:
         run_command(base_args + extra_args, cwd=folder)
 
-    run_command(["plotImpacts.py", "-i", impacts_json_name, "-o", plot_prefix], cwd=folder)
+    scripts_dir = os.path.dirname(os.path.abspath(__file__))
+    local_plot_impacts = os.path.join(scripts_dir, "utilities", "plotImpacts.py")
+    run_command(["python3", local_plot_impacts, "-i", impacts_json_name, "-o", plot_prefix], cwd=folder)
 
     src_pdf = os.path.join(folder, f"{plot_prefix}.pdf")
     if era is None:
@@ -248,6 +266,12 @@ def main() -> None:
         help="One or more eras to process individually, or 'allYears' (default: allYears)",
     )
     parser.add_argument(
+        "pos_eras",
+        nargs="*",
+        default=[],
+        help="Optional positional eras (e.g. allYears)",
+    )
+    parser.add_argument(
         "--jobs",
         type=int,
         default=None,
@@ -259,7 +283,8 @@ def main() -> None:
     folder_template = FOLDER_TEMPLATE_RAW.format(folder_tag=args.folder_tag, region="{region}", mass="{mass}")
 
     # If no eras passed or 'allYears' specified, run on combined years
-    eras_to_run = args.eras if args.eras else ["allYears"]
+    eras_input = args.eras if args.eras else args.pos_eras
+    eras_to_run = eras_input if eras_input else ["allYears"]
 
     for era_item in eras_to_run:
         is_all_years = era_item == "allYears"
